@@ -405,4 +405,10 @@
     <string name="control_rotate_key_button">Перевыпустить</string>
     <string name="control_revoke_button">Отозвать</string>
     <string name="control_copied_toast">Скопировано</string>
+    <string name="adb_pairing_auto_code">Автоопределение кода</string>
+    <string name="adb_pairing_auto_waiting">Ожидание кода подключения. Откройте «Отладка по Wi-Fi» → «Подключить устройство с помощью кода».</string>
+    <string name="adb_pairing_auto_timeout">Код подключения не обнаружен. Попробуйте ещё раз.</string>
+    <string name="adb_pairing_auto_enable_accessibility">Включите сервис автоопределения Nightzuku в «Спец. возможностях», затем откройте «Отладка по Wi-Fi» → «Подключить устройство с помощью кода».</string>
+    <string name="adb_pairing_auto_description">Считывает код подключения по Wi-Fi из системного диалога «Настроек» в течение 2 минут по запросу Nightzuku. Отключается автоматически после подключения, по таймауту или при запуске без запроса.</string>
+    <string name="stub_notice_message">Nightzuku совместим с клиентами Shizuku API. Если приложению требуется именно пакет Shizuku, загрузите отдельный Nightzuku Stub APK из GitHub Releases. Заглушка не публикуется в Google Play и не встроена в исходники Nightzuku из-за лицензионных ограничений. Не устанавливайте её одновременно с официальным приложением Shizuku.</string>
 </resources>

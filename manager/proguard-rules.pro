@@ -73,11 +73,6 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# Keep JavascriptInterface methods for WebView
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
-}
-
 # Keep JNI_OnLoad RegisterNatives targets unconditionally
 -keep class rikka.rish.RishHost {
     native <methods>;
