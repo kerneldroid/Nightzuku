@@ -47,7 +47,7 @@ jobs:
 
       - name: Run Rust Native Unit Tests (starter & adb-pairing)
         if: ${{ (inputs.suite || 'all') == 'all' || inputs.suite == 'rust' }}
-        run: cargo test --manifest-path rust/Cargo.toml -p starter -p adb-pairing
+        run: cargo test --manifest-path rust/Cargo.toml -p starter -p adb_pairing --locked
 
       - name: Install cargo-ndk
         if: ${{ (inputs.suite || 'all') == 'all' || inputs.suite == 'jvm' }}
@@ -75,7 +75,7 @@ jobs:
 
       - name: Run JVM & Robolectric Unit Tests (:shared, :common, :nightdog, :server, :manager)
         if: ${{ (inputs.suite || 'all') == 'all' || inputs.suite == 'jvm' }}
-        run: ./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :nightdog:testDebugUnitTest :server:testDebugUnitTest :manager:testDebugUnitTest --continue
+        run: ./gradlew -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2 :shared:testDebugUnitTest :common:testDebugUnitTest :nightdog:testDebugUnitTest :server:testDebugUnitTest :manager:testDebugUnitTest --continue
 
       - name: Upload Unit Test Reports
         if: always() && ((inputs.suite || 'all') == 'all' || inputs.suite == 'jvm')

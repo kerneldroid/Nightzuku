@@ -7,18 +7,46 @@ on:
         description: "Optional fixed stealth application id (manual hotfix builds)"
         required: false
         default: ""
+      require_immutable_release:
+        description: "Require GitHub immutable releases for this tagged publish"
+        type: boolean
+        default: false
   push:
     tags:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
 
     steps:
+      - name: Require repository release immutability
+        if: inputs.require_immutable_release || (github.ref_type == 'tag' && vars.REQUIRE_IMMUTABLE_RELEASES == 'true')
+        env:
+          GH_TOKEN: ${{ secrets.IMMUTABLE_RELEASES_ADMIN_READ_TOKEN }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            echo "::error::Select an existing release tag when requiring an immutable publish."
+            exit 1
+          fi
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Set IMMUTABLE_RELEASES_ADMIN_READ_TOKEN to a repository Administration read token."
+            exit 1
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/immutable-releases" --jq '.enabled' | grep -Fxq true; then
+            echo "::error::Could not confirm that GitHub immutable releases are enabled."
+            exit 1
+          fi
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -36,7 +64,7 @@ jobs:
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: manager/src/main/rust
+          workspaces: rust
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
       - name: Write signing key
@@ -82,12 +110,16 @@ jobs:
       - name: Stage default APK
         run: |
           mkdir -p dist
-          cp out/apk/*-release.apk "dist/nightzuku-${{ github.ref_name }}-release.apk"
+          cp out/apk/*-release.apk "dist/nightzuku-${GITHUB_REF_NAME}-release.apk"
       - name: Generate stealth package id
         env:
           FIXED_STEALTH_ID: ${{ inputs.stealth_id }}
         run: |
           if [ -n "$FIXED_STEALTH_ID" ]; then
+            if [[ ! "$FIXED_STEALTH_ID" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$ ]]; then
+              echo "::error::Invalid Android application ID."
+              exit 1
+            fi
             echo "STEALTH_ID=$FIXED_STEALTH_ID" >> "$GITHUB_ENV"
             exit 0
           fi
@@ -102,10 +134,10 @@ jobs:
           print(f"STEALTH_ID=com.{segment()}.{segment()}")
           PY
       - name: Build stealth release APK
-        run: ./gradlew :manager:assembleRelease -Pnightzuku.applicationId=$STEALTH_ID
+        run: ./gradlew :manager:assembleRelease -Pnightzuku.applicationId="$STEALTH_ID"
       - name: Stage stealth APK
         run: |
-          cp out/apk/*-release.apk "dist/nightzuku-${{ github.ref_name }}-stealth-$STEALTH_ID.apk"
+          cp out/apk/*-release.apk "dist/nightzuku-${GITHUB_REF_NAME}-stealth-$STEALTH_ID.apk"
       - name: Checkout compatibility stub
         uses: actions/checkout@v7
         with:
@@ -128,8 +160,8 @@ jobs:
         run: |
           ./stub/gradlew -p stub :app:assembleRelease \
             -Pstub.versionCode=${{ github.run_number }} \
-            -Pstub.versionName=${GITHUB_REF_NAME#v}
-          cp stub/app/build/outputs/apk/release/app-release.apk "dist/nightzuku-stub-${{ github.ref_name }}.apk"
+            -Pstub.versionName="${GITHUB_REF_NAME#v}"
+          cp stub/app/build/outputs/apk/release/app-release.apk "dist/nightzuku-stub-${GITHUB_REF_NAME}.apk"
       - name: Verify APK identities
         run: |
           BT="$ANDROID_HOME/build-tools/37.0.0"
@@ -144,17 +176,32 @@ jobs:
             echo "== $apk"
             "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk"
           done
-      - name: Upload APKs
+      - name: Attest signed APKs
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: dist/*.apk
+
+      - name: Stage provenance bundle
+        env:
+          BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
+        run: cp -- "$BUNDLE_PATH" dist/nightzuku-provenance.sigstore.json
+
+      - name: Upload APKs and provenance
         uses: actions/upload-artifact@v7
         with:
           name: nightzuku-${{ github.ref_name }}-release
-          path: dist/*.apk
+          path: |
+            dist/*.apk
+            dist/nightzuku-provenance.sigstore.json
+          if-no-files-found: error
           compression-level: 9
           overwrite: true
-      - name: GitHub Release
-        uses: softprops/action-gh-release@v3
-        if: startsWith(github.ref, 'refs/tags/')
-        with:
-          files: dist/*.apk
-          fail_on_unmatched_files: true
-          generate_release_notes: true
+      - name: Publish GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.apk dist/nightzuku-provenance.sigstore.json \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

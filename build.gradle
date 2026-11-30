@@ -26,6 +26,13 @@ subprojects {
             }
         }
     }
+
+    tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+        def roboRepo = System.getProperty("robolectric.dependency.repo.url")
+        if (roboRepo) {
+            systemProperty "robolectric.dependency.repo.url", roboRepo
+        }
+    }
 }
 
 apply from: 'api/manifest.gradle'
