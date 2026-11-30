@@ -22,7 +22,6 @@ const STABLE_UPTIME_RESET_SECS: u64 = 60;
 const REPLACE_WAIT_TIMEOUT_MS: u64 = 5_000;
 const REPLACE_POLL_INTERVAL_US: libc::useconds_t = 25_000;
 
-const PACKAGE_NAME: &str = "kerneldroid.nightzuku";
 const SERVER_NAME: &str = "shizuku_server";
 const SERVER_CLASS_PATH: &str = "rikka.shizuku.server.ShizukuService";
 
@@ -166,6 +165,26 @@ fn derive_package_from_apk_path(apk_path: &str) -> Option<String> {
     } else {
         None
     }
+}
+
+fn select_base_apk_path(pm_stdout: &str) -> Option<String> {
+    let mut first_apk: Option<&str> = None;
+    for line in pm_stdout.lines() {
+        let trimmed = line.trim();
+        let Some(path) = trimmed.strip_prefix("package:").map(str::trim) else {
+            continue;
+        };
+        if path.is_empty() {
+            continue;
+        }
+        if path.ends_with("/base.apk") {
+            return Some(path.to_string());
+        }
+        if first_apk.is_none() {
+            first_apk = Some(path);
+        }
+    }
+    first_apk.map(str::to_string)
 }
 
 fn derive_apk_from_self_exe() -> Option<String> {
@@ -703,13 +722,13 @@ fn main() {
         let pipe = unsafe { libc::popen(command.as_ptr(), c"r".as_ptr()) };
         if !pipe.is_null() {
             let mut line = [0u8; libc::PATH_MAX as usize];
-            unsafe {
-                libc::fgets(line.as_mut_ptr().cast(), libc::PATH_MAX, pipe);
+            let mut output = String::new();
+            while !unsafe { libc::fgets(line.as_mut_ptr().cast(), libc::PATH_MAX, pipe) }.is_null() {
+                let end = line.iter().position(|byte| *byte == 0).unwrap_or(line.len());
+                output.push_str(&String::from_utf8_lossy(&line[..end]));
             }
-            let end = line.iter().position(|byte| *byte == 0).unwrap_or(line.len());
-            let line = misc::trim(&String::from_utf8_lossy(&line[..end]));
-            if let Some(path) = line.strip_prefix("package:") {
-                apk_path = path.to_string();
+            if let Some(path) = select_base_apk_path(&output) {
+                apk_path = path;
             }
             unsafe {
                 libc::pclose(pipe);
@@ -759,6 +778,23 @@ mod tests {
         assert_eq!(
             dirname("/data/app/~~abc==/kerneldroid.nightzuku-xyz==/lib/arm64/libshizuku.so"),
             "/data/app/~~abc==/kerneldroid.nightzuku-xyz==/lib/arm64"
+        );
+    }
+
+    #[test]
+    fn test_select_base_apk_path_prefers_base_over_splits() {
+        let split_output = "\
+package:/data/app/~~abc==/kerneldroid.nightzuku-xyz==/split_config.arm64_v8a.apk\n\
+package:/data/app/~~abc==/kerneldroid.nightzuku-xyz==/base.apk\n";
+        assert_eq!(
+            select_base_apk_path(split_output).as_deref(),
+            Some("/data/app/~~abc==/kerneldroid.nightzuku-xyz==/base.apk")
+        );
+
+        let single_output = "package:/data/app/kerneldroid.nightzuku/app.apk\n";
+        assert_eq!(
+            select_base_apk_path(single_output).as_deref(),
+            Some("/data/app/kerneldroid.nightzuku/app.apk")
         );
     }
 

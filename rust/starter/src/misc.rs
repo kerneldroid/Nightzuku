@@ -245,6 +245,7 @@ pub fn memsearch(start: usize, end: usize, value: &[u8]) -> usize {
     }
 }
 
+#[cfg(test)]
 pub fn trim(s: &str) -> String {
     s.trim_matches(|c: char| c.is_ascii_whitespace()).to_string()
 }

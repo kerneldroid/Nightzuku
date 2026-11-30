@@ -319,7 +319,7 @@ fn dispatch_endpoint(
         return None;
     }
 
-    let mut guard = InFlightGuard {
+    let guard = InFlightGuard {
         tracker: Arc::clone(tracker),
         host: ep.host.clone(),
         cooldown: config.cooldown,
@@ -331,6 +331,7 @@ fn dispatch_endpoint(
     match thread::Builder::new()
         .name("lan-starter-worker".to_string())
         .spawn(move || {
+            let mut guard = guard;
             guard.outcome = handle_endpoint(&worker_config, &ep);
         }) {
         Ok(handle) => Some(handle),
@@ -634,5 +635,35 @@ package:/data/app/~~abc==/kerneldroid.nightzuku-xyz==/base.apk\n";
         assert_eq!(map_android_abi_to_lib_dir("x86_64"), Some("x86_64"));
         assert_eq!(map_android_abi_to_lib_dir("x86"), Some("x86"));
         assert_eq!(map_android_abi_to_lib_dir("riscv64"), None);
+    }
+
+    #[test]
+    fn in_flight_guard_records_outcome_cooldown_on_drop() {
+        let tracker = Arc::new(Mutex::new(HostState::default()));
+        let host = "192.168.1.99".to_string();
+        assert!(try_reserve_host(&tracker, &host, Instant::now(), 4));
+
+        let guard = InFlightGuard {
+            tracker: Arc::clone(&tracker),
+            host: host.clone(),
+            cooldown: Duration::from_secs(120),
+            outcome: EndpointOutcome::Failed,
+        };
+        let tracker_bg = Arc::clone(&tracker);
+        let handle = thread::spawn(move || {
+            let mut guard = guard;
+            assert!(tracker_bg.lock().unwrap().in_flight.contains(&host));
+            guard.outcome = EndpointOutcome::Started;
+        });
+        handle.join().unwrap();
+
+        let state = tracker.lock().unwrap();
+        assert!(!state.in_flight.contains("192.168.1.99"));
+        let until = *state.next_allowed.get("192.168.1.99").expect("cooldown set");
+        let remaining = until.saturating_duration_since(Instant::now());
+        assert!(
+            remaining > Duration::from_secs(60),
+            "Started outcome must apply full cooldown, got {remaining:?}"
+        );
     }
 }

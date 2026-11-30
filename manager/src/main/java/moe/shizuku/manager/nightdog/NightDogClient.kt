@@ -94,7 +94,7 @@ object NightDogClient {
             return@OnBinderDeadListener
         }
         val now = SystemClock.elapsedRealtime()
-        if (now - lastReviveAttemptMs < REVIVE_COOLDOWN_MS) {
+        if (lastReviveAttemptMs > 0L && now - lastReviveAttemptMs < REVIVE_COOLDOWN_MS) {
             return@OnBinderDeadListener
         }
         if (consecutiveRevives.incrementAndGet() > MAX_CONSECUTIVE_REVIVES) {

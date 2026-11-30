@@ -547,4 +547,89 @@ class ControlSystemTest {
         assertEquals(ControlProtocol.TRANSPORT_INTENT, audit[0].transport)
         assertEquals(ControlProtocol.CMD_START, audit[0].command)
     }
+
+    @Test
+    fun `timestamp freshness rejects Long MIN_VALUE overflow without bypass`() {
+        val config = ControlConfig(enabled = true, allowBroadcastIntents = true, requireHmacForIntents = true)
+        val issued = ControlPolicyStore.createClient(
+            context = context,
+            label = "OverflowTest",
+            scopes = setOf(ControlProtocol.SCOPE_STATUS),
+            issueSecret = true,
+            hmacOnly = true
+        )
+        val nowMs = 1_700_000_000_000L
+        val nowSec = nowMs / 1000L
+        // nowSec - overflowTs == Long.MIN_VALUE, where abs(Long.MIN_VALUE) would stay negative.
+        val overflowTs = nowSec - Long.MIN_VALUE
+        val nonce = ControlCrypto.generateNonce()
+        val sig = ControlCrypto.hmacSha256Hex(
+            issued.rawSecret!!,
+            ControlCrypto.canonicalPayload(ControlProtocol.CMD_STATUS, overflowTs, nonce, null)
+        )
+
+        val decision = ControlSecurityEngine.verifyIntentCall(
+            config = config,
+            clients = listOf(issued.client),
+            sentFromPackage = null,
+            sentFromCertSha256 = null,
+            command = ControlProtocol.CMD_STATUS,
+            mode = null,
+            keyId = issued.client.keyId,
+            rawKey = null,
+            timestampSec = overflowTs,
+            nonce = nonce,
+            signatureHex = sig,
+            nowMs = nowMs
+        )
+        assertTrue(decision is AuthDecision.Denied)
+        assertEquals(ControlProtocol.CODE_TIMESTAMP_SKEW, (decision as AuthDecision.Denied).code)
+    }
+
+    @Test
+    fun `locked keyId cannot bypass lockout by omitting keyId with rawKey`() {
+        val config = ControlConfig(enabled = true, allowBroadcastIntents = true, requireHmacForIntents = false)
+        val issued = ControlPolicyStore.createClient(
+            context = context,
+            label = "LockoutBypassTest",
+            scopes = setOf(ControlProtocol.SCOPE_STATUS),
+            issueSecret = true,
+            hmacOnly = false
+        )
+        val nowMs = 1_700_000_000_000L
+        repeat(ControlSecurityEngine.FAILURE_THRESHOLD) {
+            ControlSecurityEngine.verifyIntentCall(
+                config = config,
+                clients = listOf(issued.client),
+                sentFromPackage = null,
+                sentFromCertSha256 = null,
+                command = ControlProtocol.CMD_STATUS,
+                mode = null,
+                keyId = issued.client.keyId,
+                rawKey = "wrong-secret",
+                timestampSec = null,
+                nonce = null,
+                signatureHex = null,
+                nowMs = nowMs
+            )
+        }
+        assertTrue(ControlSecurityEngine.isBucketLocked(issued.client.keyId, nowMs))
+
+        val bypassAttempt = ControlSecurityEngine.verifyIntentCall(
+            config = config,
+            clients = listOf(issued.client),
+            sentFromPackage = null,
+            sentFromCertSha256 = null,
+            command = ControlProtocol.CMD_STATUS,
+            mode = null,
+            keyId = null,
+            rawKey = issued.rawSecret,
+            timestampSec = null,
+            nonce = null,
+            signatureHex = null,
+            nowMs = nowMs
+        )
+        assertTrue(bypassAttempt is AuthDecision.Denied)
+        assertEquals(ControlProtocol.CODE_RATE_LIMITED, (bypassAttempt as AuthDecision.Denied).code)
+    }
 }

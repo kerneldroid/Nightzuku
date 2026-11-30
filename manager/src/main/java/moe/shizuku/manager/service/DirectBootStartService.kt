@@ -39,8 +39,10 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.coroutineContext
 import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
@@ -113,7 +115,7 @@ class DirectBootStartService : Service() {
                 throw e
             } catch (t: Throwable) {
                 Log.w(TAG, "DirectBootStartService run failed", t)
-                handOffAfterFailure(bootCount, manualControl)
+                handOffAfterFailure(bootCount, manualControl, forcedLaunchMode)
             } finally {
                 running = false
                 stopSelf()
@@ -418,16 +420,25 @@ class DirectBootStartService : Service() {
             it.adbPublicKey
         }
 
-    private fun connectAndRunStarter(host: String, port: Int, key: AdbKey, requireTls: Boolean) {
+    private suspend fun connectAndRunStarter(host: String, port: Int, key: AdbKey, requireTls: Boolean) {
         AdbSettings.beginAdbStartSession()
         try {
             AdbClient(host, port, key, requireTls = requireTls).use { client ->
-                client.connect()
-                client.shellCommand(Starter.internalCommand, null)
-                if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
-                    val targetPort = ShizukuSettings.getAdbTcpPort()
-                    runCatching { client.enableTcpIp(targetPort) }
-                        .onFailure { Log.w(TAG, "Auto-switch adbd to tcpip:$targetPort failed", it) }
+                val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
+                    if (cause != null) {
+                        runCatching { client.close() }
+                    }
+                }
+                try {
+                    client.connect()
+                    client.shellCommand(Starter.internalCommand, null)
+                    if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
+                        val targetPort = ShizukuSettings.getAdbTcpPort()
+                        runCatching { client.enableTcpIp(targetPort) }
+                            .onFailure { Log.w(TAG, "Auto-switch adbd to tcpip:$targetPort failed", it) }
+                    }
+                } finally {
+                    cancelHandle.dispose()
                 }
             }
         } finally {
@@ -503,9 +514,22 @@ class DirectBootStartService : Service() {
         return Shizuku.pingBinder()
     }
 
-    private suspend fun handOffAfterFailure(bootCount: Int, manualControl: Boolean = false) {
+    private suspend fun handOffAfterFailure(
+        bootCount: Int,
+        manualControl: Boolean = false,
+        forcedLaunchMode: Int = LaunchMethod.UNKNOWN
+    ) {
         if (!EnvironmentUtils.isUserUnlocked(this)) {
             Log.d(TAG, "Pre-unlock boot attempt failed; BOOT_COMPLETED will handle unlocked retry")
+            return
+        }
+        val effectiveMode = if (forcedLaunchMode != LaunchMethod.UNKNOWN) {
+            forcedLaunchMode
+        } else {
+            ShizukuSettings.resolveBootLaunchMethod(EnvironmentUtils.isRooted())
+        }
+        if (effectiveMode != LaunchMethod.ADB) {
+            Log.d(TAG, "Skipping ADB scheduler handoff after non-ADB failure (mode=$effectiveMode)")
             return
         }
         if (waitForBinder(QUICK_RUNNING_CHECK_MS)) {

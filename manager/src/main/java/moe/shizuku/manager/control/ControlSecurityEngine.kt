@@ -1,7 +1,6 @@
 package moe.shizuku.manager.control
 
 import android.os.Process
-import kotlin.math.abs
 
 data class ControlChallenge(
     val nonce: String,
@@ -221,7 +220,7 @@ object ControlSecurityEngine {
                 )
             }
             val nowSec = nowMs / 1000L
-            if (abs(nowSec - ts) > TIMESTAMP_WINDOW_SEC) {
+            if (isTimestampOutsideWindow(nowSec, ts)) {
                 recordFailure(bucketKey, nowMs)
                 return AuthDecision.Denied(
                     code = ControlProtocol.CODE_TIMESTAMP_SKEW,
@@ -320,6 +319,14 @@ object ControlSecurityEngine {
 
         val callerLabel = "${client.label} (${client.keyId})"
 
+        if (client.keyId != bucketKey && isBucketLocked(client.keyId, nowMs)) {
+            return AuthDecision.Denied(
+                code = ControlProtocol.CODE_RATE_LIMITED,
+                message = "Too many failed authentication attempts; temporarily locked",
+                callerLabel = callerLabel
+            )
+        }
+
         if (!client.enabled || !client.intentAllowed) {
             return AuthDecision.Denied(
                 code = ControlProtocol.CODE_KEY_DISABLED,
@@ -370,7 +377,7 @@ object ControlSecurityEngine {
                 )
             }
             val nowSec = nowMs / 1000L
-            if (abs(nowSec - ts) > TIMESTAMP_WINDOW_SEC) {
+            if (isTimestampOutsideWindow(nowSec, ts)) {
                 recordFailure(client.keyId, nowMs)
                 return AuthDecision.Denied(
                     code = ControlProtocol.CODE_TIMESTAMP_SKEW,
@@ -527,6 +534,12 @@ object ControlSecurityEngine {
                 it.remove()
             }
         }
+    }
+
+    private fun isTimestampOutsideWindow(nowSec: Long, timestampSec: Long): Boolean {
+        val minAllowed = nowSec - TIMESTAMP_WINDOW_SEC
+        val maxAllowed = nowSec + TIMESTAMP_WINDOW_SEC
+        return timestampSec < minAllowed || timestampSec > maxAllowed
     }
 
     private fun isPrivilegedSystemUid(uid: Int): Boolean =

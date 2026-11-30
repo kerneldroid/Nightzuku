@@ -98,6 +98,7 @@ object NightzukuControlRuntime : ControlRuntime {
     }
 
     override fun restartServer(context: Context, mode: String, pauseNightDog: Boolean): Boolean {
+        val appCtx = context.applicationContext ?: context
         val wasRunning = isServerRunning()
         if (wasRunning) {
             NightDogClient.markIntentionalStop()
@@ -107,11 +108,11 @@ object NightzukuControlRuntime : ControlRuntime {
             runCatching { Shizuku.exit() }
             scope.launch {
                 delay(750L)
-                startServer(context, mode)
+                startServer(appCtx, mode)
             }
             return true
         }
-        return startServer(context, mode)
+        return startServer(appCtx, mode)
     }
 }
 
