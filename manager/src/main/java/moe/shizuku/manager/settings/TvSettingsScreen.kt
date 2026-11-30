@@ -43,6 +43,28 @@ fun TvSettingsScreen(
     onBootTimeoutClick: () -> Unit,
     onBootRetriesClick: () -> Unit,
     onBootFallbackNotificationChange: (Boolean) -> Unit,
+    adbTcpMode: Boolean,
+    onAdbTcpModeChange: (Boolean) -> Unit,
+    adbTcpPort: Int,
+    onAdbTcpPortClick: () -> Unit,
+    disableWifiAdbAfterStart: Boolean,
+    onDisableWifiAdbAfterStartChange: (Boolean) -> Unit,
+    disableUsbAdbOnStop: Boolean,
+    onDisableUsbAdbOnStopChange: (Boolean) -> Unit,
+    automationEnabled: Boolean,
+    onAutomationEnabledChange: (Boolean) -> Unit,
+    automationAllowIntents: Boolean,
+    onAutomationAllowIntentsChange: (Boolean) -> Unit,
+    automationRequireHmac: Boolean,
+    onAutomationRequireHmacChange: (Boolean) -> Unit,
+    onAutomationReloadClick: () -> Unit,
+    serverRunning: Boolean,
+    securityPolicy: SecurityPolicyState,
+    onSecurityPauseChange: (Boolean) -> Unit,
+    onSecurityBlockIsolatedChange: (Boolean) -> Unit,
+    onSecurityLegacyWireChange: (Boolean) -> Unit,
+    onSecurityWorkProfileChange: (Boolean) -> Unit,
+    onSecuritySecondaryUsersChange: (Boolean) -> Unit,
     languageSummary: String,
     onLanguageClick: () -> Unit,
     nightSummary: String,
@@ -58,6 +80,7 @@ fun TvSettingsScreen(
     val bootMethodFocusRequester = remember { FocusRequester() }
     val bootTimeoutFocusRequester = remember { FocusRequester() }
     val bootRetriesFocusRequester = remember { FocusRequester() }
+    val tcpPortFocusRequester = remember { FocusRequester() }
     val languageFocusRequester = remember { FocusRequester() }
     val nightModeFocusRequester = remember { FocusRequester() }
 
@@ -163,6 +186,145 @@ fun TvSettingsScreen(
                         checked = bootFallbackNotification,
                         onCheckedChange = onBootFallbackNotificationChange,
                         icon = R.drawable.ic_outline_notifications_active_24
+                    )
+                }
+            }
+
+            item {
+                TvSettingsGroupTitle(stringResource(R.string.settings_adb_options_section))
+            }
+            item {
+                TvSettingsToggleRow(
+                    title = stringResource(R.string.settings_adb_tcp_mode_title),
+                    summary = stringResource(R.string.settings_adb_tcp_mode_summary, adbTcpPort),
+                    checked = adbTcpMode,
+                    onCheckedChange = onAdbTcpModeChange,
+                    icon = R.drawable.ic_wadb_24
+                )
+            }
+            if (adbTcpMode) {
+                item {
+                    TvSettingsClickRow(
+                        title = stringResource(R.string.settings_adb_tcp_port_title),
+                        summary = adbTcpPort.toString(),
+                        icon = R.drawable.ic_terminal_24,
+                        modifier = Modifier.focusRequester(tcpPortFocusRequester),
+                        onClick = {
+                            lastDialogTrigger = tcpPortFocusRequester
+                            onAdbTcpPortClick()
+                        }
+                    )
+                }
+            }
+            item {
+                TvSettingsToggleRow(
+                    title = stringResource(R.string.settings_adb_disable_wifi_after_start_title),
+                    summary = stringResource(R.string.settings_adb_disable_wifi_after_start_summary),
+                    checked = disableWifiAdbAfterStart,
+                    onCheckedChange = onDisableWifiAdbAfterStartChange,
+                    icon = R.drawable.ic_wadb_24
+                )
+            }
+            item {
+                TvSettingsToggleRow(
+                    title = stringResource(R.string.settings_adb_disable_usb_on_stop_title),
+                    summary = stringResource(R.string.settings_adb_disable_usb_on_stop_summary),
+                    checked = disableUsbAdbOnStop,
+                    onCheckedChange = onDisableUsbAdbOnStopChange,
+                    icon = R.drawable.ic_adb_24dp
+                )
+            }
+
+            item {
+                TvSettingsGroupTitle(stringResource(R.string.settings_automation))
+            }
+            item {
+                TvSettingsToggleRow(
+                    title = stringResource(R.string.settings_automation),
+                    summary = stringResource(R.string.settings_category_automation_summary),
+                    checked = automationEnabled,
+                    onCheckedChange = onAutomationEnabledChange,
+                    icon = R.drawable.ic_terminal_24
+                )
+            }
+            if (automationEnabled) {
+                item {
+                    TvSettingsToggleRow(
+                        title = stringResource(R.string.settings_automation_allow_intents_title),
+                        summary = stringResource(R.string.settings_automation_allow_intents_summary),
+                        checked = automationAllowIntents,
+                        onCheckedChange = onAutomationAllowIntentsChange,
+                        icon = R.drawable.ic_baseline_link_24
+                    )
+                }
+                if (automationAllowIntents) {
+                    item {
+                        TvSettingsToggleRow(
+                            title = stringResource(R.string.settings_automation_require_hmac_title),
+                            summary = stringResource(R.string.settings_automation_require_hmac_summary),
+                            checked = automationRequireHmac,
+                            onCheckedChange = onAutomationRequireHmacChange,
+                            icon = R.drawable.ic_shield_24
+                        )
+                    }
+                }
+                item {
+                    TvSettingsClickRow(
+                        title = stringResource(R.string.settings_automation_action_reload),
+                        summary = stringResource(R.string.settings_category_automation_summary),
+                        icon = R.drawable.ic_server_restart,
+                        onClick = onAutomationReloadClick
+                    )
+                }
+            }
+
+            if (serverRunning) {
+                item {
+                    TvSettingsGroupTitle(stringResource(R.string.settings_security))
+                }
+                item {
+                    TvSettingsToggleRow(
+                        title = stringResource(R.string.settings_security_pause_access_title),
+                        summary = stringResource(R.string.settings_security_pause_access_summary),
+                        checked = securityPolicy.accessPaused,
+                        onCheckedChange = onSecurityPauseChange,
+                        icon = R.drawable.ic_shield_24
+                    )
+                }
+                item {
+                    TvSettingsToggleRow(
+                        title = stringResource(R.string.settings_security_block_isolated_title),
+                        summary = stringResource(R.string.settings_security_block_isolated_summary),
+                        checked = securityPolicy.blockIsolatedProfiles,
+                        onCheckedChange = onSecurityBlockIsolatedChange,
+                        icon = R.drawable.ic_shield_24
+                    )
+                }
+                item {
+                    TvSettingsToggleRow(
+                        title = stringResource(R.string.settings_security_legacy_wire_title),
+                        summary = stringResource(R.string.settings_security_legacy_wire_summary),
+                        checked = securityPolicy.allowLegacyWire,
+                        onCheckedChange = onSecurityLegacyWireChange,
+                        icon = R.drawable.ic_baseline_link_24
+                    )
+                }
+                item {
+                    TvSettingsToggleRow(
+                        title = stringResource(R.string.settings_security_allow_work_profile_title),
+                        summary = stringResource(R.string.settings_security_allow_work_profile_summary),
+                        checked = securityPolicy.allowWorkProfile,
+                        onCheckedChange = onSecurityWorkProfileChange,
+                        icon = R.drawable.ic_system_icon
+                    )
+                }
+                item {
+                    TvSettingsToggleRow(
+                        title = stringResource(R.string.settings_security_allow_secondary_users_title),
+                        summary = stringResource(R.string.settings_security_allow_secondary_users_summary),
+                        checked = securityPolicy.allowSecondaryUsers,
+                        onCheckedChange = onSecuritySecondaryUsersChange,
+                        icon = R.drawable.ic_system_icon
                     )
                 }
             }

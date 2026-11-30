@@ -97,6 +97,7 @@ class DirectBootStartService : Service() {
 
         val requestedBootCount = intent?.getIntExtra(EXTRA_BOOT_COUNT, -1) ?: -1
         val manualControl = intent?.getBooleanExtra(EXTRA_MANUAL_CONTROL, false) ?: false
+        val forcedLaunchMode = intent?.getIntExtra(EXTRA_LAUNCH_MODE, LaunchMethod.UNKNOWN) ?: LaunchMethod.UNKNOWN
         val bootCount = if (manualControl) {
             -1
         } else if (requestedBootCount != -1) {
@@ -107,14 +108,12 @@ class DirectBootStartService : Service() {
         running = true
         runJob = scope.launch {
             try {
-                runStart(bootCount, manualControl)
+                runStart(bootCount, manualControl, forcedLaunchMode)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
                 Log.w(TAG, "DirectBootStartService run failed", t)
-                if (!manualControl) {
-                    handOffAfterFailure(bootCount)
-                }
+                handOffAfterFailure(bootCount, manualControl)
             } finally {
                 running = false
                 stopSelf()
@@ -133,7 +132,11 @@ class DirectBootStartService : Service() {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), fgsType)
     }
 
-    private suspend fun runStart(bootCount: Int, manualControl: Boolean = false) {
+    private suspend fun runStart(
+        bootCount: Int,
+        manualControl: Boolean = false,
+        forcedLaunchMode: Int = LaunchMethod.UNKNOWN
+    ) {
         if (!manualControl && !ShizukuSettings.isStartOnBootEnabled()) {
             return
         }
@@ -144,31 +147,35 @@ class DirectBootStartService : Service() {
 
         val unlocked = EnvironmentUtils.isUserUnlocked(this)
         if (unlocked) {
-            val sentThisBoot = bootCount != -1 && ShizukuSettings.getLastBootStartSentCount() == bootCount
+            val sentThisBoot = !manualControl && bootCount != -1 && ShizukuSettings.getLastBootStartSentCount() == bootCount
             val waitMs = if (sentThisBoot) ALREADY_RUNNING_WAIT_MS else QUICK_RUNNING_CHECK_MS
             if (waitForBinder(waitMs)) {
                 Log.i(TAG, "Server already running on unlock (bootCount=$bootCount)")
-                markBootHandled(bootCount)
+                if (!manualControl) markBootHandled(bootCount)
                 return
             }
         } else if (Shizuku.pingBinder()) {
             Log.i(TAG, "Server binder already alive while locked (bootCount=$bootCount)")
-            if (bootCount != -1) {
+            if (!manualControl && bootCount != -1) {
                 ShizukuSettings.setLastBootStartSentCount(bootCount)
                 ShizukuSettings.setLastHandledBootCount(bootCount)
             }
             return
         }
 
-        val launchMode = ShizukuSettings.resolveBootLaunchMethod(EnvironmentUtils.isRooted())
+        val launchMode = if (forcedLaunchMode != LaunchMethod.UNKNOWN) {
+            forcedLaunchMode
+        } else {
+            ShizukuSettings.resolveBootLaunchMethod(EnvironmentUtils.isRooted())
+        }
         val sent = when (launchMode) {
             LaunchMethod.ROOT -> startWithRoot()
             LaunchMethod.ADB -> startWithAdb()
             else -> false
         }
         if (!sent) {
-            if (EnvironmentUtils.isUserUnlocked(this) && !Shizuku.pingBinder()) {
-                AdbBootStartScheduler.schedule(applicationContext, bootCount)
+            if (EnvironmentUtils.isUserUnlocked(this) && !Shizuku.pingBinder() && launchMode == LaunchMethod.ADB) {
+                AdbBootStartScheduler.schedule(applicationContext, bootCount, manualControl = manualControl)
             }
             return
         }
@@ -412,14 +419,19 @@ class DirectBootStartService : Service() {
         }
 
     private fun connectAndRunStarter(host: String, port: Int, key: AdbKey, requireTls: Boolean) {
-        AdbClient(host, port, key, requireTls = requireTls).use { client ->
-            client.connect()
-            client.shellCommand(Starter.internalCommand, null)
-            if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
-                val targetPort = ShizukuSettings.getAdbTcpPort()
-                runCatching { client.enableTcpIp(targetPort) }
-                    .onFailure { Log.w(TAG, "Auto-switch adbd to tcpip:$targetPort failed", it) }
+        AdbSettings.beginAdbStartSession()
+        try {
+            AdbClient(host, port, key, requireTls = requireTls).use { client ->
+                client.connect()
+                client.shellCommand(Starter.internalCommand, null)
+                if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
+                    val targetPort = ShizukuSettings.getAdbTcpPort()
+                    runCatching { client.enableTcpIp(targetPort) }
+                        .onFailure { Log.w(TAG, "Auto-switch adbd to tcpip:$targetPort failed", it) }
+                }
             }
+        } finally {
+            AdbSettings.endAdbStartSession()
         }
     }
 
@@ -491,16 +503,16 @@ class DirectBootStartService : Service() {
         return Shizuku.pingBinder()
     }
 
-    private suspend fun handOffAfterFailure(bootCount: Int) {
+    private suspend fun handOffAfterFailure(bootCount: Int, manualControl: Boolean = false) {
         if (!EnvironmentUtils.isUserUnlocked(this)) {
             Log.d(TAG, "Pre-unlock boot attempt failed; BOOT_COMPLETED will handle unlocked retry")
             return
         }
         if (waitForBinder(QUICK_RUNNING_CHECK_MS)) {
-            markBootHandled(bootCount)
+            if (!manualControl) markBootHandled(bootCount)
             return
         }
-        AdbBootStartScheduler.schedule(applicationContext, bootCount)
+        AdbBootStartScheduler.schedule(applicationContext, bootCount, manualControl = manualControl)
     }
 
     private fun markBootHandled(bootCount: Int) {
@@ -546,6 +558,7 @@ class DirectBootStartService : Service() {
         private const val NOTIFICATION_ID = 4212
         private const val EXTRA_BOOT_COUNT = "boot_count"
         private const val EXTRA_MANUAL_CONTROL = "manual_control"
+        private const val EXTRA_LAUNCH_MODE = "launch_mode"
         private const val ADB_WIFI_ENABLED = "adb_wifi_enabled"
 
         private const val WIFI_WAIT_MS = 90_000L
@@ -570,16 +583,26 @@ class DirectBootStartService : Service() {
         fun isRunning(): Boolean = running
 
         @JvmStatic
-        fun startManual(context: Context): Boolean = start(context, bootCount = -1, manualControl = true)
+        @JvmOverloads
+        fun startManual(context: Context, forceLaunchMode: Int = LaunchMethod.UNKNOWN): Boolean =
+            start(context, bootCount = -1, manualControl = true, forceLaunchMode = forceLaunchMode)
 
         @JvmStatic
         @JvmOverloads
-        fun start(context: Context, bootCount: Int = -1, manualControl: Boolean = false): Boolean {
+        fun start(
+            context: Context,
+            bootCount: Int = -1,
+            manualControl: Boolean = false,
+            forceLaunchMode: Int = LaunchMethod.UNKNOWN
+        ): Boolean {
             val appCtx = context.applicationContext ?: context
             val intent = Intent(appCtx, DirectBootStartService::class.java).apply {
                 putExtra(EXTRA_BOOT_COUNT, bootCount)
                 if (manualControl) {
                     putExtra(EXTRA_MANUAL_CONTROL, true)
+                }
+                if (forceLaunchMode != LaunchMethod.UNKNOWN) {
+                    putExtra(EXTRA_LAUNCH_MODE, forceLaunchMode)
                 }
             }
             return runCatching {
@@ -590,7 +613,7 @@ class DirectBootStartService : Service() {
                 }
                 true
             }.onFailure { t ->
-                Log.w(TAG, "Failed to start DirectBootStartService (bootCount=$bootCount, manual=$manualControl)", t)
+                Log.w(TAG, "Failed to start DirectBootStartService (bootCount=$bootCount, manual=$manualControl, mode=$forceLaunchMode)", t)
             }.getOrDefault(false)
         }
     }

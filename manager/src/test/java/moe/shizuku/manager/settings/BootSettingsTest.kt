@@ -154,4 +154,31 @@ class BootSettingsTest {
         org.robolectric.Shadows.shadowOf(um).setUserUnlocked(true)
         assertTrue(moe.shizuku.manager.utils.EnvironmentUtils.isUserUnlocked(context))
     }
+
+    @Test
+    fun `DirectBootStartService startManual preserves forced ADB launch mode and manual flag`() {
+        val shadowApp = org.robolectric.Shadows.shadowOf(context)
+        shadowApp.clearStartedServices()
+
+        assertTrue(
+            moe.shizuku.manager.service.DirectBootStartService.startManual(
+                context,
+                forceLaunchMode = LaunchMethod.ADB
+            )
+        )
+
+        val started = shadowApp.nextStartedService
+        assertNotNull(started)
+        assertTrue(started.getBooleanExtra("manual_control", false))
+        assertEquals(LaunchMethod.ADB, started.getIntExtra("launch_mode", LaunchMethod.UNKNOWN))
+    }
+
+    @Test
+    fun `AdbBootStartScheduler schedule records manual_control flag for manual fallback retries`() {
+        assertTrue(AdbBootStartScheduler.schedule(context, bootCount = -1, manualControl = true))
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        val jobInfo = scheduler.getPendingJob(AdbBootStartScheduler.JOB_ID_ADB_BOOT_START)
+        assertNotNull(jobInfo)
+        assertEquals(1, jobInfo!!.extras.getInt(AdbBootStartScheduler.EXTRA_MANUAL_CONTROL, 0))
+    }
 }

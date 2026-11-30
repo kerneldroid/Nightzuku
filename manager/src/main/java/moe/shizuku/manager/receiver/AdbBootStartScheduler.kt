@@ -63,10 +63,12 @@ object AdbBootStartScheduler {
 
     const val JOB_ID_ADB_BOOT_START = 4210
     internal const val EXTRA_BOOT_COUNT = "boot_count"
+    internal const val EXTRA_MANUAL_CONTROL = "manual_control"
     private const val BACKOFF_INITIAL_MS = 15_000L
 
     @JvmStatic
-    fun schedule(context: Context, bootCount: Int): Boolean {
+    @JvmOverloads
+    fun schedule(context: Context, bootCount: Int, manualControl: Boolean = false): Boolean {
         val hasTcpPort = EnvironmentUtils.getAdbTcpPort() in 1..65535
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !hasTcpPort) {
             return false
@@ -76,6 +78,7 @@ object AdbBootStartScheduler {
 
         val extras = PersistableBundle().apply {
             putInt(EXTRA_BOOT_COUNT, bootCount)
+            putInt(EXTRA_MANUAL_CONTROL, if (manualControl) 1 else 0)
         }
 
         val builder = JobInfo.Builder(
@@ -97,10 +100,10 @@ object AdbBootStartScheduler {
         val result = runCatching {
             scheduler.schedule(builder.build())
         }.onFailure { t ->
-            Log.e(AppConstants.TAG, "Failed to schedule AdbBootStartJobService (bootCount=$bootCount)", t)
+            Log.e(AppConstants.TAG, "Failed to schedule AdbBootStartJobService (bootCount=$bootCount, manual=$manualControl)", t)
         }.getOrDefault(JobScheduler.RESULT_FAILURE)
 
-        Log.d(AppConstants.TAG, "Scheduled AdbBootStartJobService (bootCount=$bootCount, result=$result)")
+        Log.d(AppConstants.TAG, "Scheduled AdbBootStartJobService (bootCount=$bootCount, manual=$manualControl, result=$result)")
         return result == JobScheduler.RESULT_SUCCESS
     }
 
@@ -127,10 +130,11 @@ class AdbBootStartJobService : JobService() {
         }
 
         val bootCount = params.extras.getInt(AdbBootStartScheduler.EXTRA_BOOT_COUNT, -1)
+        val manualControl = params.extras.getInt(AdbBootStartScheduler.EXTRA_MANUAL_CONTROL, 0) == 1
         activeJob?.cancel()
         activeJob = scope.launch {
             val outcome = try {
-                executeAdbStart(bootCount)
+                executeAdbStart(bootCount, manualControl)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -156,16 +160,16 @@ class AdbBootStartJobService : JobService() {
         scope.cancel()
     }
 
-    private suspend fun executeAdbStart(bootCount: Int): Outcome {
+    private suspend fun executeAdbStart(bootCount: Int, manualControl: Boolean = false): Outcome {
         if (Shizuku.pingBinder()) {
-            markBootHandled(bootCount)
+            if (!manualControl) markBootHandled(bootCount)
             clearFallbackNotification()
             return Outcome.DONE
         }
-        if (bootCount != -1 && ShizukuSettings.getLastHandledBootCount() == bootCount) {
+        if (!manualControl && bootCount != -1 && ShizukuSettings.getLastHandledBootCount() == bootCount) {
             return Outcome.DONE
         }
-        if (!ShizukuSettings.isStartOnBootEnabled()) {
+        if (!manualControl && !ShizukuSettings.isStartOnBootEnabled()) {
             return Outcome.DONE
         }
 
@@ -259,23 +263,28 @@ class AdbBootStartJobService : JobService() {
         return try {
             val keystore = PreferenceAdbKeyStore(ShizukuSettings.getPreferences())
             val key = AdbKey(keystore, "shizuku")
-            AdbClient(host, port, key, requireTls = requireTls).use { client ->
-                val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
-                    if (cause != null) {
-                        runCatching { client.close() }
+            AdbSettings.beginAdbStartSession()
+            try {
+                AdbClient(host, port, key, requireTls = requireTls).use { client ->
+                    val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
+                        if (cause != null) {
+                            runCatching { client.close() }
+                        }
+                    }
+                    try {
+                        client.connect()
+                        client.shellCommand(Starter.internalCommand, null)
+                        if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
+                            val targetPort = ShizukuSettings.getAdbTcpPort()
+                            runCatching { client.enableTcpIp(targetPort) }
+                                .onFailure { Log.w(AppConstants.TAG, "Auto-switch adbd to tcpip:$targetPort failed", it) }
+                        }
+                    } finally {
+                        cancelHandle.dispose()
                     }
                 }
-                try {
-                    client.connect()
-                    client.shellCommand(Starter.internalCommand, null)
-                    if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
-                        val targetPort = ShizukuSettings.getAdbTcpPort()
-                        runCatching { client.enableTcpIp(targetPort) }
-                            .onFailure { Log.w(AppConstants.TAG, "Auto-switch adbd to tcpip:$targetPort failed", it) }
-                    }
-                } finally {
-                    cancelHandle.dispose()
-                }
+            } finally {
+                AdbSettings.endAdbStartSession()
             }
             waitForServerBinder(BINDER_WAIT_TIMEOUT_MS)
         } catch (e: CancellationException) {

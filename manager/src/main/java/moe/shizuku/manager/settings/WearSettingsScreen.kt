@@ -5,12 +5,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -31,6 +31,18 @@ import moe.shizuku.manager.ui.compose.WearScreenTitle
 fun WearSettingsScreen(
     startOnBoot: Boolean,
     onStartOnBootChange: (Boolean) -> Unit,
+    adbTcpMode: Boolean,
+    onAdbTcpModeChange: (Boolean) -> Unit,
+    adbTcpPort: Int,
+    disableWifiAdbAfterStart: Boolean,
+    onDisableWifiAdbAfterStartChange: (Boolean) -> Unit,
+    disableUsbAdbOnStop: Boolean,
+    onDisableUsbAdbOnStopChange: (Boolean) -> Unit,
+    automationEnabled: Boolean,
+    onAutomationEnabledChange: (Boolean) -> Unit,
+    serverRunning: Boolean,
+    accessPaused: Boolean,
+    onAccessPausedChange: (Boolean) -> Unit,
     languageSummary: String,
     onLanguageClick: () -> Unit,
     nightModeSummary: String,
@@ -42,6 +54,12 @@ fun WearSettingsScreen(
     onLabFeaturesClick: () -> Unit
 ) {
     val startOnBootTitle = stringResource(R.string.settings_start_on_boot)
+    val adbTcpTitle = stringResource(R.string.settings_adb_tcp_mode_title)
+    val adbTcpSummary = "tcpip:$adbTcpPort"
+    val disableWifiTitle = stringResource(R.string.settings_adb_disable_wifi_after_start_title)
+    val disableUsbTitle = stringResource(R.string.settings_adb_disable_usb_on_stop_title)
+    val automationTitle = stringResource(R.string.settings_automation)
+    val pauseAccessTitle = stringResource(R.string.settings_security_pause_access_title)
     val languageTitle = stringResource(R.string.settings_language)
     val nightModeTitle = stringResource(rikka.core.R.string.dark_theme)
     val blackThemeTitle = stringResource(R.string.settings_black_night_theme)
@@ -72,6 +90,74 @@ fun WearSettingsScreen(
                     label = { WearText(startOnBootTitle) },
                     icon = { WearIcon(Icons.Rounded.RestartAlt, contentDescription = null) }
                 )
+            }
+
+            item {
+                WearSwitchButton(
+                    checked = adbTcpMode,
+                    onCheckedChange = onAdbTcpModeChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec),
+                    transformation = SurfaceTransformation(transformationSpec),
+                    label = { WearText(adbTcpTitle) },
+                    secondaryLabel = { WearText(adbTcpSummary) },
+                    icon = { WearIcon(Icons.Rounded.Terminal, contentDescription = null) }
+                )
+            }
+
+            item {
+                WearSwitchButton(
+                    checked = disableWifiAdbAfterStart,
+                    onCheckedChange = onDisableWifiAdbAfterStartChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec),
+                    transformation = SurfaceTransformation(transformationSpec),
+                    label = { WearText(disableWifiTitle) },
+                    icon = { WearIcon(Icons.Rounded.Code, contentDescription = null) }
+                )
+            }
+
+            item {
+                WearSwitchButton(
+                    checked = disableUsbAdbOnStop,
+                    onCheckedChange = onDisableUsbAdbOnStopChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec),
+                    transformation = SurfaceTransformation(transformationSpec),
+                    label = { WearText(disableUsbTitle) },
+                    icon = { WearIcon(Icons.Rounded.Code, contentDescription = null) }
+                )
+            }
+
+            item {
+                WearSwitchButton(
+                    checked = automationEnabled,
+                    onCheckedChange = onAutomationEnabledChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec),
+                    transformation = SurfaceTransformation(transformationSpec),
+                    label = { WearText(automationTitle) },
+                    icon = { WearIcon(Icons.Rounded.Terminal, contentDescription = null) }
+                )
+            }
+
+            if (serverRunning) {
+                item {
+                    WearSwitchButton(
+                        checked = accessPaused,
+                        onCheckedChange = onAccessPausedChange,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec),
+                        label = { WearText(pauseAccessTitle) },
+                        icon = { WearIcon(Icons.Rounded.Shield, contentDescription = null) }
+                    )
+                }
             }
 
             item {

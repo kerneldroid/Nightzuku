@@ -20,10 +20,23 @@ import rikka.shizuku.ShizukuApiConstants
 import rikka.shizuku.server.ServerConstants
 import java.util.concurrent.atomic.AtomicBoolean
 
+import android.os.SystemClock
+import com.topjohnwu.superuser.Shell
+import kerneldroid.nightzuku.api.NightClient
+import kotlinx.coroutines.delay
+import moe.shizuku.manager.ShizukuSettings.LaunchMethod
+import moe.shizuku.manager.service.DirectBootStartService
+import moe.shizuku.manager.starter.Starter
+import moe.shizuku.manager.utils.EnvironmentUtils
+import java.util.concurrent.atomic.AtomicInteger
+
 object NightDogClient {
 
     private const val KEY_NIGHTDOG_ENABLED = "nightdog_enabled"
     private const val KEY_NIGHTDOG_PENDING_SYNC = "nightdog_pending_sync"
+    private const val NATIVE_BINDER_WAIT_MS = 3_000L
+    private const val REVIVE_COOLDOWN_MS = 15_000L
+    private const val MAX_CONSECUTIVE_REVIVES = 3
 
     data class ServerWatchdogStatus(
         val enabled: Boolean,
@@ -36,6 +49,10 @@ object NightDogClient {
     )
 
     private val initialized = AtomicBoolean(false)
+    private val intentionalStop = AtomicBoolean(false)
+    private val consecutiveRevives = AtomicInteger(0)
+    @Volatile
+    private var lastReviveAttemptMs = 0L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile
     private var appContext: Context? = null
@@ -43,13 +60,25 @@ object NightDogClient {
     private val _watchdogStatus = MutableStateFlow<ServerWatchdogStatus?>(null)
     val watchdogStatus: StateFlow<ServerWatchdogStatus?> = _watchdogStatus.asStateFlow()
 
+    @JvmStatic
+    fun markIntentionalStop() {
+        intentionalStop.set(true)
+    }
+
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        intentionalStop.set(false)
+        consecutiveRevives.set(0)
         syncWithServer()
         refreshWatchdogStatus()
         val ctx = resolveContext() ?: return@OnBinderReceivedListener
         scope.launch {
+            // Wait for native NightClient wire to arrive so preProvisionForAutostart() and
+            // disableWirelessAdb() do not race against legacy Shizuku wire delivery.
+            waitForNativeBinder(NATIVE_BINDER_WAIT_MS)
             runCatching { AdbSettings.preProvisionForAutostart(ctx) }
             if (ShizukuSettings.isDisableWifiAdbAfterStartEnabled()) {
+                // Wait for any active Wireless ADB tcpip:<port> switch to complete first.
+                AdbSettings.awaitAdbStartSessionIdle(6_000L)
                 runCatching { AdbSettings.disableWirelessAdb(ctx) }
             }
         }
@@ -57,6 +86,46 @@ object NightDogClient {
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         _watchdogStatus.value = null
+        if (intentionalStop.getAndSet(false)) {
+            return@OnBinderDeadListener
+        }
+        val ctx = resolveContext() ?: return@OnBinderDeadListener
+        if (!isEnabled()) {
+            return@OnBinderDeadListener
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastReviveAttemptMs < REVIVE_COOLDOWN_MS) {
+            return@OnBinderDeadListener
+        }
+        if (consecutiveRevives.incrementAndGet() > MAX_CONSECUTIVE_REVIVES) {
+            LOGGER.w("NightDogClient: max consecutive auto-revive attempts reached")
+            return@OnBinderDeadListener
+        }
+        lastReviveAttemptMs = now
+        scope.launch {
+            delay(1_500L)
+            if (Shizuku.pingBinder() || intentionalStop.get() || !isEnabled()) return@launch
+            val mode = ShizukuSettings.resolveBootLaunchMethod(EnvironmentUtils.isRooted())
+            LOGGER.i("NightDogClient: server died unexpectedly; attempting auto-revive (mode=%d)", mode)
+            if (mode == LaunchMethod.ROOT && EnvironmentUtils.isRooted()) {
+                runCatching {
+                    if (Shell.getShell().isRoot) {
+                        Shell.cmd(Starter.internalCommand).exec()
+                    }
+                }
+            } else {
+                DirectBootStartService.startManual(ctx, forceLaunchMode = LaunchMethod.ADB)
+            }
+        }
+    }
+
+    private suspend fun waitForNativeBinder(timeoutMs: Long): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (NightClient.pingBinder()) return true
+            delay(150L)
+        }
+        return NightClient.pingBinder()
     }
 
     @JvmOverloads

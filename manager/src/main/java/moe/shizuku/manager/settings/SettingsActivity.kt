@@ -336,6 +336,7 @@ class SettingsActivity : AppActivity() {
                     ShizukuSettings.isStartOnBootEnabled()
             }
 
+            val controlSnapshotGlobal by ControlPolicyStore.snapshot.collectAsState()
             androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
                 if (isWatch) {
                     BackHandler(enabled = secondarySubscreen != SecondarySubscreen.ROOT) {
@@ -352,6 +353,31 @@ class SettingsActivity : AppActivity() {
                                     WearSettingsScreen(
                                         startOnBoot = startOnBoot,
                                         onStartOnBootChange = { updateStartOnBoot(it) },
+                                        adbTcpMode = adbTcpMode,
+                                        onAdbTcpModeChange = { enabled ->
+                                            ShizukuSettings.setAdbTcpModeEnabled(enabled)
+                                            adbTcpMode = enabled
+                                        },
+                                        adbTcpPort = adbTcpPort,
+                                        disableWifiAdbAfterStart = disableWifiAdbAfterStart,
+                                        onDisableWifiAdbAfterStartChange = { enabled ->
+                                            ShizukuSettings.setDisableWifiAdbAfterStartEnabled(enabled)
+                                            disableWifiAdbAfterStart = enabled
+                                        },
+                                        disableUsbAdbOnStop = disableUsbAdbOnStop,
+                                        onDisableUsbAdbOnStopChange = { enabled ->
+                                            ShizukuSettings.setDisableUsbAdbOnStopEnabled(enabled)
+                                            disableUsbAdbOnStop = enabled
+                                        },
+                                        automationEnabled = controlSnapshotGlobal.config.enabled,
+                                        onAutomationEnabledChange = { enabled ->
+                                            ControlPolicyStore.updateConfig(this@SettingsActivity) { it.copy(enabled = enabled) }
+                                        },
+                                        serverRunning = serverRunning,
+                                        accessPaused = securityPolicy.accessPaused,
+                                        onAccessPausedChange = { paused ->
+                                            updateSecurityPolicy { it.copy(accessPaused = paused) }
+                                        },
                                         languageSummary = languageSummary,
                                         onLanguageClick = { showLanguageDialog = true },
                                         nightModeSummary = nightSummary,
@@ -413,6 +439,60 @@ class SettingsActivity : AppActivity() {
                                             ShizukuSettings.setBootFallbackNotificationEnabled(enabled)
                                             bootFallbackNotification = enabled
                                         },
+                                        adbTcpMode = adbTcpMode,
+                                        onAdbTcpModeChange = { enabled ->
+                                            ShizukuSettings.setAdbTcpModeEnabled(enabled)
+                                            adbTcpMode = enabled
+                                        },
+                                        adbTcpPort = adbTcpPort,
+                                        onAdbTcpPortClick = { showAdbTcpPortDialog = true },
+                                        disableWifiAdbAfterStart = disableWifiAdbAfterStart,
+                                        onDisableWifiAdbAfterStartChange = { enabled ->
+                                            ShizukuSettings.setDisableWifiAdbAfterStartEnabled(enabled)
+                                            disableWifiAdbAfterStart = enabled
+                                        },
+                                        disableUsbAdbOnStop = disableUsbAdbOnStop,
+                                        onDisableUsbAdbOnStopChange = { enabled ->
+                                            ShizukuSettings.setDisableUsbAdbOnStopEnabled(enabled)
+                                            disableUsbAdbOnStop = enabled
+                                        },
+                                        automationEnabled = controlSnapshotGlobal.config.enabled,
+                                        onAutomationEnabledChange = { enabled ->
+                                            ControlPolicyStore.updateConfig(this@SettingsActivity) { it.copy(enabled = enabled) }
+                                        },
+                                        automationAllowIntents = controlSnapshotGlobal.config.allowBroadcastIntents,
+                                        onAutomationAllowIntentsChange = { allow ->
+                                            ControlPolicyStore.updateConfig(this@SettingsActivity) { it.copy(allowBroadcastIntents = allow) }
+                                        },
+                                        automationRequireHmac = controlSnapshotGlobal.config.requireHmacForIntents,
+                                        onAutomationRequireHmacChange = { req ->
+                                            ControlPolicyStore.updateConfig(this@SettingsActivity) { it.copy(requireHmacForIntents = req) }
+                                        },
+                                        onAutomationReloadClick = {
+                                            val reloaded = ControlPolicyStore.reload(this@SettingsActivity)
+                                            android.widget.Toast.makeText(
+                                                this@SettingsActivity,
+                                                getString(R.string.settings_automation_reloaded_toast, reloaded.reloadGeneration),
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        serverRunning = serverRunning,
+                                        securityPolicy = securityPolicy,
+                                        onSecurityPauseChange = { paused ->
+                                            updateSecurityPolicy { it.copy(accessPaused = paused) }
+                                        },
+                                        onSecurityBlockIsolatedChange = { blocked ->
+                                            updateSecurityPolicy { it.copy(blockIsolatedProfiles = blocked) }
+                                        },
+                                        onSecurityLegacyWireChange = { allowed ->
+                                            updateSecurityPolicy { it.copy(allowLegacyWire = allowed) }
+                                        },
+                                        onSecurityWorkProfileChange = { allowed ->
+                                            updateSecurityPolicy { it.copy(allowWorkProfile = allowed) }
+                                        },
+                                        onSecuritySecondaryUsersChange = { allowed ->
+                                            updateSecurityPolicy { it.copy(allowSecondaryUsers = allowed) }
+                                        },
                                         languageSummary = languageSummary,
                                         onLanguageClick = { showLanguageDialog = true },
                                         nightSummary = nightSummary,
@@ -439,6 +519,7 @@ class SettingsActivity : AppActivity() {
                                             showBootMethodDialog ||
                                             showBootTimeoutDialog ||
                                             showBootRetriesDialog ||
+                                            showAdbTcpPortDialog ||
                                             showDeliveryModeDialog
                                     )
                                 }

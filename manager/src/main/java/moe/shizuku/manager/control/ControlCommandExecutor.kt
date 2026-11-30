@@ -79,12 +79,13 @@ object NightzukuControlRuntime : ControlRuntime {
             }
             true
         } else {
-            DirectBootStartService.startManual(context)
+            DirectBootStartService.startManual(context, forceLaunchMode = LaunchMethod.ADB)
         }
     }
 
     override fun stopServer(pauseNightDog: Boolean): Boolean {
         if (!isServerRunning()) return false
+        NightDogClient.markIntentionalStop()
         if (pauseNightDog && isNightDogEnabled()) {
             runCatching { NightDogClient.setEnabled(false) }
         }
@@ -99,6 +100,7 @@ object NightzukuControlRuntime : ControlRuntime {
     override fun restartServer(context: Context, mode: String, pauseNightDog: Boolean): Boolean {
         val wasRunning = isServerRunning()
         if (wasRunning) {
+            NightDogClient.markIntentionalStop()
             if (pauseNightDog && isNightDogEnabled()) {
                 runCatching { NightDogClient.setEnabled(false) }
             }

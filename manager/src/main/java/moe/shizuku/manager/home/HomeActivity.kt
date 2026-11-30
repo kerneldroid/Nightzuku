@@ -138,11 +138,16 @@ abstract class HomeActivity : AppActivity() {
                             }
                         },
                         onStartWirelessAdb = {
-                            runWithLocalNetworkAccess {
-                                startWirelessAdb(
-                                    onShowDiscovery = { showAdbDiscoveryDialog = true },
-                                    onShowNotEnabled = { showWadbNotEnabledDialog = true }
-                                )
+                            val tcpPort = EnvironmentUtils.getAdbTcpPort()
+                            if (tcpPort in 1..65535) {
+                                startAndDismiss("127.0.0.1", tcpPort)
+                            } else {
+                                runWithLocalNetworkAccess {
+                                    startWirelessAdb(
+                                        onShowDiscovery = { showAdbDiscoveryDialog = true },
+                                        onShowNotEnabled = { showWadbNotEnabledDialog = true }
+                                    )
+                                }
                             }
                         },
                         onPairWirelessAdb = {
@@ -182,6 +187,7 @@ abstract class HomeActivity : AppActivity() {
                         HomeStopDialog(
                             onDismiss = { showStopDialog = false },
                             onConfirm = {
+                                moe.shizuku.manager.nightdog.NightDogClient.markIntentionalStop()
                                 Thread {
                                     moe.shizuku.manager.adb.AdbSettings.applyOnStopPolicy(this@HomeActivity)
                                     try {

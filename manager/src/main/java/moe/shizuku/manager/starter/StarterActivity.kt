@@ -401,37 +401,42 @@ private class ViewModel(
             }
 
             runCatching {
-                AdbClient(host, port, key).use { client ->
-                    val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
-                        if (cause != null) {
-                            runCatching { client.close() }
-                        }
-                    }
-                    try {
-                        client.connect()
-                        client.shellCommand(Starter.internalCommand) {
-                            synchronized(outputLock) {
-                                sb.append(String(it))
+                moe.shizuku.manager.adb.AdbSettings.beginAdbStartSession()
+                try {
+                    AdbClient(host, port, key).use { client ->
+                        val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
+                            if (cause != null) {
+                                runCatching { client.close() }
                             }
-                            postResult()
                         }
-                        if (ShizukuSettings.isAdbTcpModeEnabled()) {
-                            val targetPort = ShizukuSettings.getAdbTcpPort()
-                            if (port != targetPort) {
-                                runCatching {
-                                    val tcpResp = client.enableTcpIp(targetPort)
-                                    if (tcpResp.isNotEmpty()) {
-                                        appendLine(tcpResp)
-                                        postResult()
+                        try {
+                            client.connect()
+                            client.shellCommand(Starter.internalCommand) {
+                                synchronized(outputLock) {
+                                    sb.append(String(it))
+                                }
+                                postResult()
+                            }
+                            if (ShizukuSettings.isAdbTcpModeEnabled()) {
+                                val targetPort = ShizukuSettings.getAdbTcpPort()
+                                if (port != targetPort) {
+                                    runCatching {
+                                        val tcpResp = client.enableTcpIp(targetPort)
+                                        if (tcpResp.isNotEmpty()) {
+                                            appendLine(tcpResp)
+                                            postResult()
+                                        }
+                                    }.onFailure {
+                                        Log.w(moe.shizuku.manager.AppConstants.TAG, "Auto-switch adbd to tcpip:$targetPort failed", it)
                                     }
-                                }.onFailure {
-                                    Log.w(moe.shizuku.manager.AppConstants.TAG, "Auto-switch adbd to tcpip:$targetPort failed", it)
                                 }
                             }
+                        } finally {
+                            cancelHandle.dispose()
                         }
-                    } finally {
-                        cancelHandle.dispose()
                     }
+                } finally {
+                    moe.shizuku.manager.adb.AdbSettings.endAdbStartSession()
                 }
             }.onFailure {
                 if (it is CancellationException) throw it

@@ -264,6 +264,7 @@ fun ControlSettingsContent() {
     issuedSecretDialog?.let { issued ->
         IssuedSecretDialog(
             issued = issued,
+            packageName = context.packageName,
             onCopy = { label, value -> copyText(context, label, value) },
             onDismiss = { issuedSecretDialog = null }
         )
@@ -296,6 +297,7 @@ fun ControlSettingsContent() {
 
     if (showProtocolDialog) {
         ProtocolReferenceDialog(
+            packageName = context.packageName,
             onCopy = { label, value -> copyText(context, label, value) },
             onDismiss = { showProtocolDialog = false }
         )
@@ -398,6 +400,7 @@ private fun CreateControlKeyDialog(
 @Composable
 private fun IssuedSecretDialog(
     issued: IssuedClient,
+    packageName: String,
     onCopy: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -409,7 +412,7 @@ private fun IssuedSecretDialog(
             "signature: hex(HMAC-SHA256(secret, payload))"
     } else {
         "adb shell am broadcast -a ${ControlProtocol.ACTION_CONTROL} " +
-            "-n kerneldroid.nightzuku/${NightControlReceiver::class.java.name} " +
+            "-n $packageName/${NightControlReceiver::class.java.name} " +
             "--es command status --es key_id ${issued.client.keyId} --es key $secret"
     }
 
@@ -563,10 +566,11 @@ private fun ManageClientDialog(
 
 @Composable
 private fun ProtocolReferenceDialog(
+    packageName: String,
     onCopy: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val referenceText = remember {
+    val referenceText = remember(packageName) {
         """
         ContentProvider (recommended for apps):
         Authority: ${ControlProtocol.PROVIDER_AUTHORITY}
@@ -575,7 +579,7 @@ private fun ProtocolReferenceDialog(
 
         Broadcast Intent (Tasker / MacroDroid / ADB):
         Action: ${ControlProtocol.ACTION_CONTROL}
-        Component: kerneldroid.nightzuku/${NightControlReceiver::class.java.name}
+        Component: $packageName/${NightControlReceiver::class.java.name}
 
         Commands (extra: command):
         start | stop | restart | toggle | status | nightdog_enable | nightdog_disable

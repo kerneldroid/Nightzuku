@@ -6,9 +6,10 @@ plugins {
 android {
     namespace 'rikka.shizuku.shell'
     defaultConfig {
+        def managerAppId = project.findProperty("nightzuku.applicationId") ?: "kerneldroid.nightzuku"
         versionCode rootProject.ext.versionCode
         versionName rootProject.ext.versionName
-        buildConfigField "String", "MANAGER_APPLICATION_ID", "\"kerneldroid.nightzuku\""
+        buildConfigField "String", "MANAGER_APPLICATION_ID", "\"${managerAppId}\""
     }
     buildTypes {
         debug {
