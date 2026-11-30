@@ -1,74 +1,95 @@
 name: Bug Report
-description: Report a bug in Shizuku
-labels: [ "bug" ]
+description: Report a reproducible bug in Nightzuku
+labels: ["bug"]
 
 body:
   - type: markdown
     attributes:
       value: |
-        Please provide detailed information so we can reproduce and fix the issue. Incomplete reports may be closed.
-  
+        Read the [Troubleshooting guide](https://github.com/kerneldroid/Nightzuku/wiki/Troubleshooting) and search existing issues before opening a report.
+        - Do **not** report security vulnerabilities here — use [private reporting](https://github.com/kerneldroid/Nightzuku/security/advisories/new) (see `SECURITY.md`).
+        - Do **not** open issues for bugs in third-party client apps, unofficial forks, or removed features (ADB Modules / LPE Connectors).
+        - Incomplete reports without reproduction steps or text logs may be closed without notice.
+
   - type: checkboxes
-    id: requirements
+    id: checklist
     attributes:
-      label: Requirements
+      label: Pre-flight checklist
       options:
-        - label: I am using the latest version from GitHub Releases.
+        - label: I reproduced this on the latest official GitHub Release or current `dev` CI build.
           required: true
-        - label: I am using a standard, tested ROM (no custom/untested forks).
+        - label: I searched existing open/closed issues and checked the Wiki Troubleshooting page.
           required: true
-        - label: I have searched existing issues and this is not a duplicate.
+        - label: This is a bug in Nightzuku itself (not a third-party client app or security vulnerability).
           required: true
-        - label: I am providing text logs, not screenshots of logs.
+        - label: I am attaching text logs (Debug Logs or `adb logcat`), not screenshots of text.
           required: true
 
   - type: input
-    id: shizuku_version
+    id: version
     attributes:
-      label: Shizuku Version
-      placeholder: e.g. v13.6.0.r24
+      label: Nightzuku Version & Variant
+      description: Exact version tag or `dev` commit SHA, and package variant (`kerneldroid.nightzuku`, alternate, or stub).
+      placeholder: e.g. v13.7.1.r64 (standard kerneldroid.nightzuku)
     validations:
       required: true
 
   - type: dropdown
-    id: mode
+    id: form_factor
     attributes:
-      label: Operation Mode
+      label: Form Factor
       options:
-        - ADB Mode
-        - Root Mode
-        - Manual Mode (sh)
+        - Phone / Tablet
+        - Android TV
+        - Wear OS
+    validations:
+      required: true
+
+  - type: dropdown
+    id: startup_mode
+    attributes:
+      label: Startup Mode
+      options:
+        - Wireless ADB (on-device)
+        - Tethered ADB (PC)
+        - Root (su)
+        - Start on Boot / Direct Boot
     validations:
       required: true
 
   - type: input
     id: device_info
     attributes:
-      label: Device Model & OS Version
-      placeholder: e.g. Pixel 7 Pro - Android 14
+      label: Device Model, ROM & Android Version
+      placeholder: e.g. Pixel 9 — Stock Android 17 QPR2 (CP4A.261105.040.A1)
     validations:
       required: true
 
   - type: textarea
     id: reproducer
     attributes:
-      label: Steps to Reproduce
+      label: Steps to Reproduce & Expected vs Actual Behavior
       placeholder: |
-        1. Open the app
-        2. Tap on X
-        3. Observe Y
+        Steps:
+        1. ...
+        2. ...
+
+        Expected:
+        ...
+
+        Actual:
+        ...
     validations:
       required: true
 
   - type: textarea
     id: logs
     attributes:
-      label: Logcat / Crash Logs
-      description: |
-        Provide the relevant `adb logcat` output or crash trace. Wrap logs in ```log blocks.
+      label: Debug Logs / Logcat
+      description: Copy Nightzuku **Debug Logs** or relevant `adb logcat` output as plain text. Redact personal data, tokens, and device identifiers.
       placeholder: |
         ```log
-        Paste logcat here.
+        Paste Debug Logs or logcat here.
         ```
     validations:
       required: true

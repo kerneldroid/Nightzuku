@@ -1,45 +1,62 @@
 name: Feature Request
-description: Suggest a new feature or enhancement for Shizuku
-labels: [ "enhancement" ]
+description: Propose a concrete improvement to Nightzuku
+labels: ["enhancement"]
 
 body:
   - type: markdown
     attributes:
       value: |
-        Feature requests must be clear and justified. Generic or vague requests will be closed without notice.
+        Feature requests must target core Nightzuku functionality and explain a concrete problem.
+        - Requests for third-party client apps, vague ideas without a use case, or previously removed features (ADB Modules, LPE Connectors) will be closed.
+        - Nightzuku is maintained on a best-effort basis; clear scope and technical justification help review.
 
   - type: checkboxes
-    id: requirements
+    id: checklist
     attributes:
-      label: Requirements
+      label: Pre-flight checklist
       options:
-        - label: I have searched existing issues and this is not a duplicate.
+        - label: I searched existing issues, PRs, and the Wiki, and this is not a duplicate.
           required: true
-        - label: This is a core Shizuku request (not for a 3rd-party app).
+        - label: This request targets Nightzuku core (not a third-party app or removed module/connector feature).
           required: true
-        - label: I have a specific use case that cannot be solved with current features.
+        - label: I have a concrete use case that cannot be solved with existing features (including Automation & Intents).
           required: true
 
-  - type: textarea
-    id: problem
+  - type: dropdown
+    id: area
     attributes:
-      label: Problem
-      description: What is the current limitation or problem?
-      placeholder: Explain the problem clearly.
+      label: Target Area
+      options:
+        - Core Server / Binder API
+        - Wireless ADB / Start on Boot
+        - Automation & Intents
+        - Security & User Isolation
+        - UI (Phone / TV / Wear OS)
+        - NightDog / Debug Logs
+        - Other
     validations:
       required: true
 
   - type: textarea
-    id: solution
+    id: problem
     attributes:
-      label: Proposed Solution
-      description: How should Shizuku address this?
-      placeholder: Describe the requested behavior.
+      label: Problem / Limitation
+      description: What specific problem are you hitting today?
+      placeholder: Describe the concrete limitation and why current options do not solve it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Behavior
+      description: How should Nightzuku behave, including any security or UX considerations?
+      placeholder: Describe the proposed behavior clearly and concisely.
     validations:
       required: true
 
   - type: textarea
     id: context
     attributes:
-      label: Additional Context
-      description: Use cases, UI mockups, or technical details.
+      label: Technical Notes / References (optional)
+      description: Relevant Android APIs, upstream references, or mockups.
