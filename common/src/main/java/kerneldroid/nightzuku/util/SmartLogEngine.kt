@@ -410,7 +410,6 @@ object SmartLogEngine {
         "AdbPairing",
         "AdbMdns",
         "AdbKey",
-        "AdbModule",
         "Starter",
         "starter",
         "rish",

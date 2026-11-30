@@ -5,10 +5,9 @@ import android.content.Context
 import android.os.Build
 import androidx.appcompat.app.AppCompatDelegate
 import com.topjohnwu.superuser.Shell
+import moe.shizuku.manager.control.ControlPolicyStore
 import moe.shizuku.manager.ktx.logd
-import moe.shizuku.manager.module.catalog.TokenStore
 import moe.shizuku.manager.nightdog.NightDogClient
-import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.SmartLogManager
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import rikka.core.util.BuildUtils.atLeast30
@@ -35,12 +34,10 @@ class ShizukuApplication : Application() {
 
     private fun init(context: Context) {
         ShizukuSettings.initialize(context)
+        ControlPolicyStore.initialize(context)
         SmartLogManager.init(context)
         LocaleDelegate.defaultLocale = ShizukuSettings.getLocale()
         AppCompatDelegate.setDefaultNightMode(ShizukuSettings.getNightMode())
-        if (EnvironmentUtils.isUserUnlocked(context)) {
-            TokenStore.migrateLegacyToken(context)
-        }
         NightDogClient.init(context)
     }
 

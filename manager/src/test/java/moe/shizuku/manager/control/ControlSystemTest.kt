@@ -1,0 +1,550 @@
+package moe.shizuku.manager.control
+
+import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.util.Base64
+import androidx.test.core.app.ApplicationProvider
+import moe.shizuku.manager.ShizukuSettings
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], manifest = Config.NONE, application = Application::class)
+class ControlSystemTest {
+
+    private val context = ApplicationProvider.getApplicationContext<Application>()
+
+    private class FakeCipher : SecretCipher {
+        override fun encrypt(plaintext: String): String =
+            "test_enc:" + Base64.encodeToString(plaintext.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+
+        override fun decrypt(ciphertext: String): String? {
+            if (!ciphertext.startsWith("test_enc:")) return null
+            return String(
+                Base64.decode(ciphertext.removePrefix("test_enc:"), Base64.NO_WRAP),
+                Charsets.UTF_8
+            )
+        }
+    }
+
+    private class FakeRuntime : ControlRuntime {
+        var running = false
+        var uid = 2000
+        var version = 13
+        var rooted = false
+        var nightDogEnabled = false
+        var lastStartMode: String? = null
+        var startCount = 0
+        var stopCount = 0
+        var restartCount = 0
+        var lastStopPausedNightDog: Boolean? = null
+
+        override fun isServerRunning(): Boolean = running
+        override fun getServerUid(): Int = if (running) uid else -1
+        override fun getServerVersion(): Int = if (running) version else -1
+        override fun isRooted(): Boolean = rooted
+        override fun isNightDogEnabled(): Boolean = nightDogEnabled
+        override fun setNightDogEnabled(enabled: Boolean): Boolean {
+            nightDogEnabled = enabled
+            return true
+        }
+
+        override fun startServer(context: Context, mode: String): Boolean {
+            startCount++
+            lastStartMode = mode
+            running = true
+            return true
+        }
+
+        override fun stopServer(pauseNightDog: Boolean): Boolean {
+            if (!running) return false
+            stopCount++
+            lastStopPausedNightDog = pauseNightDog
+            if (pauseNightDog && nightDogEnabled) {
+                nightDogEnabled = false
+            }
+            running = false
+            return true
+        }
+
+        override fun restartServer(context: Context, mode: String, pauseNightDog: Boolean): Boolean {
+            restartCount++
+            lastStartMode = mode
+            if (pauseNightDog && nightDogEnabled) {
+                nightDogEnabled = false
+            }
+            running = true
+            return true
+        }
+    }
+
+    private lateinit var fakeRuntime: FakeRuntime
+
+    @Before
+    fun setUp() {
+        ShizukuSettings.initialize(context)
+        ControlCrypto.setCipherForTesting(FakeCipher())
+        fakeRuntime = FakeRuntime()
+        ControlCommandExecutor.setRuntimeForTesting(fakeRuntime)
+        ControlPolicyStore.resetForTesting(context)
+    }
+
+    @After
+    fun tearDown() {
+        ControlCommandExecutor.setRuntimeForTesting(null)
+        ControlCrypto.setCipherForTesting(null)
+        ControlSecurityEngine.resetTransientState()
+    }
+
+    @Test
+    fun `HMAC verification succeeds for canonical payload and rejects tampering`() {
+        val secret = ControlCrypto.generateSecretKey()
+        val ts = 1_750_000_000L
+        val nonce = ControlCrypto.generateNonce()
+        val payload = ControlCrypto.canonicalPayload("start", ts, nonce, "adb")
+        val sig = ControlCrypto.hmacSha256Hex(secret, payload)
+
+        assertTrue(ControlCrypto.verifyHmac(secret, "start", ts, nonce, "adb", sig))
+        assertTrue(ControlCrypto.verifyHmac(secret, "START", ts, nonce, "ADB", sig.uppercase()))
+        assertFalse(ControlCrypto.verifyHmac(secret, "stop", ts, nonce, "adb", sig))
+        assertFalse(ControlCrypto.verifyHmac(secret, "start", ts + 1, nonce, "adb", sig))
+        assertFalse(ControlCrypto.verifyHmac(secret, "start", ts, nonce + "0", "adb", sig))
+        assertFalse(ControlCrypto.verifyHmac(secret, "start", ts, nonce, "root", sig))
+        assertFalse(ControlCrypto.verifyHmac(secret + "x", "start", ts, nonce, "adb", sig))
+    }
+
+    @Test
+    fun `policy store encrypts secrets at rest and supports rotation and revocation`() {
+        val issued = ControlPolicyStore.createClient(
+            context = context,
+            label = "Tasker",
+            scopes = setOf(ControlProtocol.SCOPE_START, ControlProtocol.SCOPE_STATUS),
+            issueSecret = true,
+            hmacOnly = true
+        )
+        val rawSecret = issued.rawSecret
+        assertNotNull(rawSecret)
+        assertTrue(issued.client.encryptedSecret!!.startsWith("test_enc:"))
+        assertFalse(issued.client.encryptedSecret!!.contains(rawSecret!!))
+        assertEquals(rawSecret, ControlCrypto.decryptSecret(issued.client.encryptedSecret!!))
+
+        val rotated = ControlPolicyStore.rotateClientKey(context, issued.client.keyId)
+        assertNotNull(rotated)
+        assertNotEquals(rawSecret, rotated!!.rawSecret)
+        assertEquals(ControlCrypto.sha256Hex(rotated.rawSecret!!), rotated.client.secretHash)
+
+        assertTrue(ControlPolicyStore.removeClient(context, issued.client.keyId))
+        assertEquals(0, ControlPolicyStore.currentClients.size)
+    }
+
+    @Test
+    fun `enable toggle and reload synchronize NightControlReceiver component state`() {
+        val component = ComponentName(context.packageName, NightControlReceiver::class.java.name)
+
+        ControlPolicyStore.updateConfig(context) { it.copy(enabled = false) }
+        assertEquals(
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            context.packageManager.getComponentEnabledSetting(component)
+        )
+
+        ControlPolicyStore.updateConfig(context) { it.copy(enabled = true, allowBroadcastIntents = true) }
+        assertEquals(
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            context.packageManager.getComponentEnabledSetting(component)
+        )
+
+        ControlPolicyStore.updateConfig(context) { it.copy(allowBroadcastIntents = false) }
+        assertEquals(
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            context.packageManager.getComponentEnabledSetting(component)
+        )
+
+        val beforeGen = ControlPolicyStore.snapshot.value.reloadGeneration
+        val reloaded = ControlPolicyStore.reload(context)
+        assertEquals(beforeGen + 1, reloaded.reloadGeneration)
+    }
+
+    @Test
+    fun `HMAC intent auth enforces replay protection, timestamp window, and scopes`() {
+        ControlPolicyStore.updateConfig(context) {
+            it.copy(enabled = true, allowBroadcastIntents = true, requireHmacForIntents = true)
+        }
+        val issued = ControlPolicyStore.createClient(
+            context = context,
+            label = "MacroDroid",
+            scopes = setOf(ControlProtocol.SCOPE_START, ControlProtocol.SCOPE_STATUS),
+            issueSecret = true,
+            hmacOnly = true
+        )
+        val secret = issued.rawSecret!!
+        val config = ControlPolicyStore.currentConfig
+        val clients = ControlPolicyStore.currentClients
+        val nowMs = 1_750_000_000_000L
+        val nowSec = nowMs / 1000L
+        val nonce = ControlCrypto.generateNonce()
+
+        // 1. Raw key rejected when HMAC is required
+        val rawDenied = ControlSecurityEngine.verifyIntentCall(
+            config = config,
+            clients = clients,
+            sentFromPackage = null,
+            sentFromCertSha256 = null,
+            command = ControlProtocol.CMD_START,
+            mode = ControlProtocol.MODE_AUTO,
+            keyId = issued.client.keyId,
+            rawKey = secret,
+            timestampSec = null,
+            nonce = null,
+            signatureHex = null,
+            nowMs = nowMs
+        )
+        assertTrue(rawDenied is AuthDecision.Denied)
+        assertEquals(ControlProtocol.CODE_HMAC_REQUIRED, (rawDenied as AuthDecision.Denied).code)
+
+        // 2. Valid HMAC accepted
+        val sig = ControlCrypto.hmacSha256Hex(
+            secret,
+            ControlCrypto.canonicalPayload(ControlProtocol.CMD_START, nowSec, nonce, ControlProtocol.MODE_AUTO)
+        )
+        val allowed = ControlSecurityEngine.verifyIntentCall(
+            config = config,
+            clients = clients,
+            sentFromPackage = null,
+            sentFromCertSha256 = null,
+            command = ControlProtocol.CMD_START,
+            mode = ControlProtocol.MODE_AUTO,
+            keyId = issued.client.keyId,
+            rawKey = null,
+            timestampSec = nowSec,
+            nonce = nonce,
+            signatureHex = sig,
+            nowMs = nowMs
+        )
+        assertTrue(allowed is AuthDecision.Allowed)
+
+        // 3. Exact replay rejected
+        val replay = ControlSecurityEngine.verifyIntentCall(
+            config = config,
+            clients = clients,
+            sentFromPackage = null,
+            sentFromCertSha256 = null,
+            command = ControlProtocol.CMD_START,
+            mode = ControlProtocol.MODE_AUTO,
+            keyId = issued.client.keyId,
+            rawKey = null,
+            timestampSec = nowSec,
+            nonce = nonce,
+            signatureHex = sig,
+            nowMs = nowMs + 1000L
+        )
+        assertTrue(replay is AuthDecision.Denied)
+        assertEquals(ControlProtocol.CODE_REPLAY_DETECTED, (replay as AuthDecision.Denied).code)
+
+        // 4. Stale timestamp rejected
+        val staleNonce = ControlCrypto.generateNonce()
+        val staleTs = nowSec - 120L
+        val staleSig = ControlCrypto.hmacSha256Hex(
+            secret,
+            ControlCrypto.canonicalPayload(ControlProtocol.CMD_START, staleTs, staleNonce, ControlProtocol.MODE_AUTO)
+        )
+        val stale = ControlSecurityEngine.verifyIntentCall(
+            config = config,
+            clients = clients,
+            sentFromPackage = null,
+            sentFromCertSha256 = null,
+            command = ControlProtocol.CMD_START,
+            mode = ControlProtocol.MODE_AUTO,
+            keyId = issued.client.keyId,
+            rawKey = null,
+            timestampSec = staleTs,
+            nonce = staleNonce,
+            signatureHex = staleSig,
+            nowMs = nowMs
+        )
+        assertTrue(stale is AuthDecision.Denied)
+        assertEquals(ControlProtocol.CODE_TIMESTAMP_SKEW, (stale as AuthDecision.Denied).code)
+
+        // 5. Scope enforcement: start-only key cannot stop
+        val stopNonce = ControlCrypto.generateNonce()
+        val stopSig = ControlCrypto.hmacSha256Hex(
+            secret,
+            ControlCrypto.canonicalPayload(ControlProtocol.CMD_STOP, nowSec, stopNonce, ControlProtocol.MODE_AUTO)
+        )
+        val scopeDenied = ControlSecurityEngine.verifyIntentCall(
+            config = config,
+            clients = clients,
+            sentFromPackage = null,
+            sentFromCertSha256 = null,
+            command = ControlProtocol.CMD_STOP,
+            mode = ControlProtocol.MODE_AUTO,
+            keyId = issued.client.keyId,
+            rawKey = null,
+            timestampSec = nowSec,
+            nonce = stopNonce,
+            signatureHex = stopSig,
+            nowMs = nowMs
+        )
+        assertTrue(scopeDenied is AuthDecision.Denied)
+        assertEquals(ControlProtocol.CODE_SCOPE_DENIED, (scopeDenied as AuthDecision.Denied).code)
+    }
+
+    @Test
+    fun `brute-force failures trigger lockout and reload clears lockout`() {
+        ControlPolicyStore.updateConfig(context) {
+            it.copy(enabled = true, allowBroadcastIntents = true, requireHmacForIntents = false)
+        }
+        val issued = ControlPolicyStore.createClient(
+            context = context,
+            label = "Tasker",
+            scopes = setOf(ControlProtocol.SCOPE_STATUS),
+            issueSecret = true,
+            hmacOnly = false
+        )
+        val config = ControlPolicyStore.currentConfig
+        val clients = ControlPolicyStore.currentClients
+        val nowMs = 1_750_000_000_000L
+
+        repeat(ControlSecurityEngine.FAILURE_THRESHOLD) {
+            val res = ControlSecurityEngine.verifyIntentCall(
+                config = config,
+                clients = clients,
+                sentFromPackage = null,
+                sentFromCertSha256 = null,
+                command = ControlProtocol.CMD_STATUS,
+                mode = ControlProtocol.MODE_AUTO,
+                keyId = issued.client.keyId,
+                rawKey = "wrong_key_$it",
+                timestampSec = null,
+                nonce = null,
+                signatureHex = null,
+                nowMs = nowMs + it * 100L
+            )
+            assertTrue(res is AuthDecision.Denied)
+        }
+
+        // Now even the valid key is rate-limited
+        val locked = ControlSecurityEngine.verifyIntentCall(
+            config = config,
+            clients = clients,
+            sentFromPackage = null,
+            sentFromCertSha256 = null,
+            command = ControlProtocol.CMD_STATUS,
+            mode = ControlProtocol.MODE_AUTO,
+            keyId = issued.client.keyId,
+            rawKey = issued.rawSecret,
+            timestampSec = null,
+            nonce = null,
+            signatureHex = null,
+            nowMs = nowMs + 2000L
+        )
+        assertTrue(locked is AuthDecision.Denied)
+        assertEquals(ControlProtocol.CODE_RATE_LIMITED, (locked as AuthDecision.Denied).code)
+
+        // Reload clears transient lockout state
+        ControlPolicyStore.reload(context)
+        val afterReload = ControlSecurityEngine.verifyIntentCall(
+            config = ControlPolicyStore.currentConfig,
+            clients = ControlPolicyStore.currentClients,
+            sentFromPackage = null,
+            sentFromCertSha256 = null,
+            command = ControlProtocol.CMD_STATUS,
+            mode = ControlProtocol.MODE_AUTO,
+            keyId = issued.client.keyId,
+            rawKey = issued.rawSecret,
+            timestampSec = null,
+            nonce = null,
+            signatureHex = null,
+            nowMs = nowMs + 3000L
+        )
+        assertTrue(afterReload is AuthDecision.Allowed)
+    }
+
+    @Test
+    fun `provider auth enforces APK signing cert pinning and single-use challenge-response`() {
+        ControlPolicyStore.updateConfig(context) { it.copy(enabled = true) }
+        val expectedCert = ControlCrypto.sha256Hex("legit-signing-cert")
+        val evilCert = ControlCrypto.sha256Hex("cloned-app-cert")
+
+        val issued = ControlPolicyStore.createClient(
+            context = context,
+            label = "CallRecorder",
+            packageName = "com.example.recorder",
+            certSha256 = expectedCert,
+            scopes = setOf(ControlProtocol.SCOPE_START, ControlProtocol.SCOPE_STATUS),
+            issueSecret = true,
+            hmacOnly = true
+        )
+        val config = ControlPolicyStore.currentConfig
+        val clients = ControlPolicyStore.currentClients
+        val nowMs = 1_750_000_000_000L
+
+        // 1. Cloned package with mismatched cert is denied
+        val badCert = ControlSecurityEngine.verifyProviderCall(
+            config = config,
+            clients = clients,
+            callingUid = 10123,
+            callingPackage = "com.example.recorder",
+            callerCertSha256 = evilCert,
+            command = ControlProtocol.CMD_STATUS,
+            mode = ControlProtocol.MODE_AUTO,
+            keyId = null,
+            nonce = null,
+            timestampSec = null,
+            signatureHex = null,
+            nowMs = nowMs
+        )
+        assertTrue(badCert is AuthDecision.Denied)
+        assertEquals(ControlProtocol.CODE_SIGNATURE_MISMATCH, (badCert as AuthDecision.Denied).code)
+
+        // 2. Legit package + matching cert is allowed directly via Provider
+        val directAllowed = ControlSecurityEngine.verifyProviderCall(
+            config = config,
+            clients = clients,
+            callingUid = 10123,
+            callingPackage = "com.example.recorder",
+            callerCertSha256 = expectedCert,
+            command = ControlProtocol.CMD_STATUS,
+            mode = ControlProtocol.MODE_AUTO,
+            keyId = null,
+            nonce = null,
+            timestampSec = null,
+            signatureHex = null,
+            nowMs = nowMs
+        )
+        assertTrue(directAllowed is AuthDecision.Allowed)
+
+        // 3. Challenge-response HMAC succeeds once, then rejects reuse
+        val challenge = ControlSecurityEngine.issueChallenge("com.example.recorder", nowMs)
+        val ts = nowMs / 1000L
+        val sig = ControlCrypto.hmacSha256Hex(
+            issued.rawSecret!!,
+            ControlCrypto.canonicalPayload(ControlProtocol.CMD_START, ts, challenge.nonce, ControlProtocol.MODE_ADB)
+        )
+        val first = ControlSecurityEngine.verifyProviderCall(
+            config = config,
+            clients = clients,
+            callingUid = 10123,
+            callingPackage = "com.example.recorder",
+            callerCertSha256 = expectedCert,
+            command = ControlProtocol.CMD_START,
+            mode = ControlProtocol.MODE_ADB,
+            keyId = issued.client.keyId,
+            nonce = challenge.nonce,
+            timestampSec = ts,
+            signatureHex = sig,
+            nowMs = nowMs + 1000L
+        )
+        assertTrue(first is AuthDecision.Allowed)
+
+        val second = ControlSecurityEngine.verifyProviderCall(
+            config = config,
+            clients = clients,
+            callingUid = 10123,
+            callingPackage = "com.example.recorder",
+            callerCertSha256 = expectedCert,
+            command = ControlProtocol.CMD_START,
+            mode = ControlProtocol.MODE_ADB,
+            keyId = issued.client.keyId,
+            nonce = challenge.nonce,
+            timestampSec = ts,
+            signatureHex = sig,
+            nowMs = nowMs + 2000L
+        )
+        assertTrue(second is AuthDecision.Denied)
+        assertEquals(ControlProtocol.CODE_INVALID_CHALLENGE, (second as AuthDecision.Denied).code)
+    }
+
+    @Test
+    fun `command executor handles start, stop with nightdog pause, toggle, restart, and nightdog controls`() {
+        val config = ControlConfig(enabled = true, allowRootModeOverride = true)
+
+        val startRes = ControlCommandExecutor.execute(context, config, ControlProtocol.CMD_START, ControlProtocol.MODE_ADB)
+        assertTrue(startRes.getBoolean(ControlProtocol.RESP_OK))
+        assertEquals(ControlProtocol.CODE_STARTING, startRes.getString(ControlProtocol.RESP_CODE))
+        assertEquals(1, fakeRuntime.startCount)
+        assertEquals(ControlProtocol.MODE_ADB, fakeRuntime.lastStartMode)
+
+        val alreadyRes = ControlCommandExecutor.execute(context, config, ControlProtocol.CMD_START)
+        assertTrue(alreadyRes.getBoolean(ControlProtocol.RESP_OK))
+        assertEquals(ControlProtocol.CODE_ALREADY_RUNNING, alreadyRes.getString(ControlProtocol.RESP_CODE))
+
+        ControlCommandExecutor.execute(context, config, ControlProtocol.CMD_NIGHTDOG_ENABLE)
+        assertTrue(fakeRuntime.nightDogEnabled)
+
+        val stopRes = ControlCommandExecutor.execute(
+            context,
+            config,
+            ControlProtocol.CMD_STOP,
+            pauseNightDog = true
+        )
+        assertTrue(stopRes.getBoolean(ControlProtocol.RESP_OK))
+        assertFalse(fakeRuntime.running)
+        assertFalse(fakeRuntime.nightDogEnabled)
+        assertEquals(true, fakeRuntime.lastStopPausedNightDog)
+
+        val toggleOn = ControlCommandExecutor.execute(context, config, ControlProtocol.CMD_TOGGLE)
+        assertTrue(toggleOn.getBoolean(ControlProtocol.RESP_OK))
+        assertTrue(fakeRuntime.running)
+
+        val restartRes = ControlCommandExecutor.execute(context, config, ControlProtocol.CMD_RESTART)
+        assertTrue(restartRes.getBoolean(ControlProtocol.RESP_OK))
+        assertEquals(1, fakeRuntime.restartCount)
+
+        // Root mode rejected when device is not rooted
+        fakeRuntime.running = false
+        fakeRuntime.rooted = false
+        val rootDenied = ControlCommandExecutor.execute(context, config, ControlProtocol.CMD_START, ControlProtocol.MODE_ROOT)
+        assertFalse(rootDenied.getBoolean(ControlProtocol.RESP_OK))
+        assertEquals(ControlProtocol.CODE_ROOT_UNAVAILABLE, rootDenied.getString(ControlProtocol.RESP_CODE))
+    }
+
+    @Test
+    fun `NightControlReceiver executes valid HMAC intent and records audit log`() {
+        ControlPolicyStore.updateConfig(context) {
+            it.copy(enabled = true, allowBroadcastIntents = true, requireHmacForIntents = true)
+        }
+        val issued = ControlPolicyStore.createClient(
+            context = context,
+            label = "Automate",
+            scopes = setOf(ControlProtocol.SCOPE_START),
+            issueSecret = true,
+            hmacOnly = true
+        )
+        val nowSec = System.currentTimeMillis() / 1000L
+        val nonce = ControlCrypto.generateNonce()
+        val sig = ControlCrypto.hmacSha256Hex(
+            issued.rawSecret!!,
+            ControlCrypto.canonicalPayload(ControlProtocol.CMD_START, nowSec, nonce, ControlProtocol.MODE_AUTO)
+        )
+
+        val intent = Intent(ControlProtocol.ACTION_CONTROL).apply {
+            putExtra(ControlProtocol.EXTRA_COMMAND, ControlProtocol.CMD_START)
+            putExtra(ControlProtocol.EXTRA_KEY_ID, issued.client.keyId)
+            putExtra(ControlProtocol.EXTRA_TIMESTAMP, nowSec)
+            putExtra(ControlProtocol.EXTRA_NONCE, nonce)
+            putExtra(ControlProtocol.EXTRA_SIGNATURE, sig)
+        }
+
+        NightControlReceiver().onReceive(context, intent)
+
+        assertTrue(fakeRuntime.running)
+        assertEquals(1, fakeRuntime.startCount)
+        val audit = ControlPolicyStore.currentAuditLog
+        assertEquals(1, audit.size)
+        assertTrue(audit[0].ok)
+        assertEquals(ControlProtocol.TRANSPORT_INTENT, audit[0].transport)
+        assertEquals(ControlProtocol.CMD_START, audit[0].command)
+    }
+}

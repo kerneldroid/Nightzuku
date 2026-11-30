@@ -20,14 +20,6 @@
             android:exported="true"
             tools:replace="android:exported" />
         <activity
-            android:name=".module.ModulesActivity"
-            android:exported="true"
-            tools:replace="android:exported" />
-        <activity
-            android:name=".module.ModuleWebViewActivity"
-            android:exported="true"
-            tools:replace="android:exported" />
-        <activity
             android:name=".starter.StarterActivity"
             android:exported="true" />
         <activity

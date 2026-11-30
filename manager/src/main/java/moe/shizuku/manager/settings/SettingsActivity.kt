@@ -49,9 +49,6 @@ import moe.shizuku.manager.app.ThemeHelper.KEY_BLACK_NIGHT_THEME
 import moe.shizuku.manager.app.ThemeHelper.KEY_USE_SYSTEM_COLOR
 import moe.shizuku.manager.ktx.isComponentEnabled
 import moe.shizuku.manager.ktx.setComponentEnabled
-import moe.shizuku.manager.module.ModuleSettings
-import moe.shizuku.manager.module.update.ModuleUpdateScheduler
-import moe.shizuku.manager.module.update.UpdateSettingsScreen
 import moe.shizuku.manager.ShizukuSettings.LaunchMethod
 import moe.shizuku.manager.adb.AdbSettings
 import moe.shizuku.manager.receiver.AdbBootStartScheduler
@@ -75,6 +72,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+import androidx.compose.runtime.collectAsState
+import moe.shizuku.manager.control.ControlPolicyStore
+import moe.shizuku.manager.control.ControlSettingsContent
+import moe.shizuku.manager.nightdog.NightDogClient
+import moe.shizuku.manager.ui.compose.SettingsMasterSwitchCard
+
 private enum class SettingsCategory(
     @param:StringRes val title: Int,
     @param:StringRes val subtitle: Int,
@@ -90,6 +93,11 @@ private enum class SettingsCategory(
         R.string.settings_category_security_summary,
         R.drawable.ic_shield_24
     ),
+    AUTOMATION(
+        R.string.settings_automation,
+        R.string.settings_category_automation_summary,
+        R.drawable.ic_terminal_24
+    ),
     APPEARANCE(
         R.string.settings_user_interface,
         R.string.settings_category_appearance_summary,
@@ -99,11 +107,6 @@ private enum class SettingsCategory(
         R.string.settings_language,
         R.string.settings_category_language_summary,
         R.drawable.ic_outline_translate_24
-    ),
-    MODULES(
-        R.string.modules_settings_title,
-        R.string.settings_category_modules_summary,
-        R.drawable.ic_adb_24dp
     )
 }
 
@@ -117,10 +120,6 @@ private sealed interface PhoneSettingsRoute {
     data class Category(val category: SettingsCategory) : PhoneSettingsRoute {
         override val depth: Int = 1
     }
-
-    data object UpdateSettings : PhoneSettingsRoute {
-        override val depth: Int = 2
-    }
 }
 
 private enum class SecondarySubscreen(val depth: Int) {
@@ -133,13 +132,11 @@ private val PhoneSettingsRouteSaver = Saver<PhoneSettingsRoute, String>(
         when (route) {
             PhoneSettingsRoute.Root -> "root"
             is PhoneSettingsRoute.Category -> "category:${route.category.name}"
-            PhoneSettingsRoute.UpdateSettings -> "update"
         }
     },
     restore = { value ->
         when {
             value == "root" -> PhoneSettingsRoute.Root
-            value == "update" -> PhoneSettingsRoute.UpdateSettings
             value.startsWith("category:") -> {
                 val name = value.substringAfter("category:")
                 SettingsCategory.entries.firstOrNull { it.name == name }
@@ -158,6 +155,40 @@ private fun settingsCategoryAccent(index: Int): Pair<Color, Color> {
         0 -> scheme.primaryContainer to scheme.onPrimaryContainer
         1 -> scheme.secondaryContainer to scheme.onSecondaryContainer
         else -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+    }
+}
+
+@Composable
+private fun SettingsCategoryRow(
+    index: Int,
+    count: Int,
+    accentIndex: Int,
+    @DrawableRes icon: Int,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    val (container, onContainer) = settingsCategoryAccent(accentIndex)
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ),
+        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 14.dp),
+        leadingContent = {
+            ShizukuIcon(
+                icon = icon,
+                contentDescription = null,
+                tint = onContainer,
+                modifier = Modifier
+                    .background(container, CircleShape)
+                    .padding(10.dp)
+            )
+        },
+        supportingContent = { Text(subtitle, maxLines = 1) }
+    ) {
+        Text(title, maxLines = 1)
     }
 }
 
@@ -191,8 +222,6 @@ class SettingsActivity : AppActivity() {
             }
             var showLanguageDialog by remember { mutableStateOf(false) }
             var showNightDialog by remember { mutableStateOf(false) }
-            var showModuleModeDialog by remember { mutableStateOf(false) }
-            var showCustomPermissionsDialog by remember { mutableStateOf(false) }
             var showDeliveryModeDialog by remember { mutableStateOf(false) }
             val isRooted = remember { EnvironmentUtils.isRooted() }
             var bootLaunchMethod by remember {
@@ -256,24 +285,6 @@ class SettingsActivity : AppActivity() {
                 mutableStateOf(SecondarySubscreen.ROOT)
             }
 
-            var moduleAccessMode by remember {
-                mutableStateOf(ModuleSettings.getAccessMode())
-            }
-            var customPermissions by remember {
-                mutableStateOf(ModuleSettings.getCustomPermissions())
-            }
-            var allowBackgroundActions by remember {
-                mutableStateOf(ModuleSettings.allowBackgroundActions())
-            }
-            var backgroundCheckEnabled by remember {
-                mutableStateOf(ModuleSettings.isBackgroundCheckEnabled())
-            }
-            var recommandWebUi by remember {
-                mutableStateOf(ModuleSettings.recommandForWebUi())
-            }
-            var recommandAction by remember {
-                mutableStateOf(ModuleSettings.recommandForAction())
-            }
             var recreateTick by remember { mutableIntStateOf(0) }
 
             val localeOptions = remember(languageTag) {
@@ -298,11 +309,6 @@ class SettingsActivity : AppActivity() {
             val isWatch = moe.shizuku.manager.utils.EnvironmentUtils.isWatch(this@SettingsActivity)
             val isTv = moe.shizuku.manager.utils.EnvironmentUtils.isTV(this@SettingsActivity)
 
-            fun refreshModuleToggles() {
-                allowBackgroundActions = ModuleSettings.allowBackgroundActions()
-                backgroundCheckEnabled = ModuleSettings.isBackgroundCheckEnabled()
-            }
-
             fun updateStartOnBoot(enabled: Boolean) {
                 packageManager.setComponentEnabled(componentName, enabled)
                 ShizukuSettings.setStartOnBootEnabled(enabled)
@@ -320,7 +326,6 @@ class SettingsActivity : AppActivity() {
             androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
                 if (isWatch) {
                     BackHandler(enabled = secondarySubscreen != SecondarySubscreen.ROOT) {
-                        refreshModuleToggles()
                         secondarySubscreen = SecondarySubscreen.ROOT
                     }
                     moe.shizuku.manager.ui.compose.WearShizukuTheme {
@@ -362,7 +367,6 @@ class SettingsActivity : AppActivity() {
                     }
                 } else if (isTv) {
                     BackHandler(enabled = secondarySubscreen != SecondarySubscreen.ROOT) {
-                        refreshModuleToggles()
                         secondarySubscreen = SecondarySubscreen.ROOT
                     }
                     moe.shizuku.manager.ui.compose.TvShizukuTheme {
@@ -375,7 +379,6 @@ class SettingsActivity : AppActivity() {
                                 SecondarySubscreen.LAB_FEATURES -> {
                                     TvLabMenuScreen(
                                         onNavigateUp = {
-                                            refreshModuleToggles()
                                             secondarySubscreen = SecondarySubscreen.ROOT
                                         }
                                     )
@@ -423,9 +426,7 @@ class SettingsActivity : AppActivity() {
                                             showBootMethodDialog ||
                                             showBootTimeoutDialog ||
                                             showBootRetriesDialog ||
-                                            showDeliveryModeDialog ||
-                                            showModuleModeDialog ||
-                                            showCustomPermissionsDialog
+                                            showDeliveryModeDialog
                                     )
                                 }
                             }
@@ -434,11 +435,7 @@ class SettingsActivity : AppActivity() {
                 } else {
                     ShizukuExpressiveTheme {
                         BackHandler(enabled = phoneRoute != PhoneSettingsRoute.Root) {
-                            refreshModuleToggles()
-                            phoneRoute = when (phoneRoute) {
-                                is PhoneSettingsRoute.UpdateSettings -> PhoneSettingsRoute.Category(SettingsCategory.MODULES)
-                                else -> PhoneSettingsRoute.Root
-                            }
+                            phoneRoute = PhoneSettingsRoute.Root
                         }
 
                         AnimatedScreenContent(
@@ -447,79 +444,106 @@ class SettingsActivity : AppActivity() {
                             depth = { it.depth }
                         ) { route ->
                             when (route) {
-                                is PhoneSettingsRoute.UpdateSettings -> {
-                                    UpdateSettingsScreen(
-                                        onNavigateUp = {
-                                            refreshModuleToggles()
-                                            phoneRoute = PhoneSettingsRoute.Category(SettingsCategory.MODULES)
-                                        }
-                                    )
-                                }
-
                                 is PhoneSettingsRoute.Root -> {
+                                    val controlSnapshot by ControlPolicyStore.snapshot.collectAsState()
+                                    val startupStatus = if (startOnBoot) {
+                                        val modeLabel = if (bootLaunchMethod == LaunchMethod.ROOT && isRooted) {
+                                            stringResource(R.string.settings_boot_method_root)
+                                        } else {
+                                            stringResource(R.string.settings_boot_method_wireless)
+                                        }
+                                        "${stringResource(R.string.tv_state_on)} • $modeLabel"
+                                    } else {
+                                        stringResource(R.string.tv_state_off)
+                                    }
+                                    val automationStatus = if (controlSnapshot.config.enabled) {
+                                        stringResource(
+                                            R.string.settings_automation_root_on,
+                                            controlSnapshot.clients.count { it.enabled }
+                                        )
+                                    } else {
+                                        stringResource(R.string.tv_state_off)
+                                    }
+                                    val securityStatus = when {
+                                        !serverRunning -> stringResource(R.string.settings_security_server_stopped_title)
+                                        securityPolicy.accessPaused -> stringResource(R.string.settings_security_status_paused)
+                                        else -> stringResource(R.string.settings_security_status_active)
+                                    }
+                                    val labStatus = if (NightDogClient.isEnabled()) {
+                                        "NightDog • ${stringResource(R.string.tv_state_on)}"
+                                    } else {
+                                        "NightDog • ${stringResource(R.string.tv_state_off)}"
+                                    }
+
                                     ShizukuLazyScaffold(
                                         title = stringResource(R.string.settings_title),
                                         onNavigateUp = { finish() }
                                     ) {
                                         item {
-                                            val categoryCount = SettingsCategory.entries.size + 1
-                                            Column(
-                                                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
-                                            ) {
-                                                SettingsCategory.entries.forEachIndexed { index, category ->
-                                                    val (container, onContainer) = settingsCategoryAccent(index)
-                                                    SegmentedListItem(
-                                                        onClick = { phoneRoute = PhoneSettingsRoute.Category(category) },
-                                                        shapes = ListItemDefaults.segmentedShapes(
-                                                            index = index,
-                                                            count = categoryCount
-                                                        ),
-                                                        colors = ListItemDefaults.segmentedColors(
-                                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                                                        ),
-                                                        contentPadding = PaddingValues(vertical = 14.dp, horizontal = 14.dp),
-                                                        leadingContent = {
-                                                            ShizukuIcon(
-                                                                icon = category.icon,
-                                                                contentDescription = null,
-                                                                tint = onContainer,
-                                                                modifier = Modifier
-                                                                    .background(container, CircleShape)
-                                                                    .padding(10.dp)
-                                                            )
-                                                        },
-                                                        supportingContent = { Text(stringResource(category.subtitle)) }
-                                                    ) {
-                                                        Text(stringResource(category.title))
-                                                    }
+                                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                                SettingsSection(stringResource(R.string.settings_group_service)) {
+                                                    SettingsCategoryRow(
+                                                        index = 0,
+                                                        count = 3,
+                                                        accentIndex = 0,
+                                                        icon = SettingsCategory.STARTUP.icon,
+                                                        title = stringResource(SettingsCategory.STARTUP.title),
+                                                        subtitle = startupStatus,
+                                                        onClick = { phoneRoute = PhoneSettingsRoute.Category(SettingsCategory.STARTUP) }
+                                                    )
+                                                    SettingsCategoryRow(
+                                                        index = 1,
+                                                        count = 3,
+                                                        accentIndex = 1,
+                                                        icon = SettingsCategory.AUTOMATION.icon,
+                                                        title = stringResource(SettingsCategory.AUTOMATION.title),
+                                                        subtitle = automationStatus,
+                                                        onClick = { phoneRoute = PhoneSettingsRoute.Category(SettingsCategory.AUTOMATION) }
+                                                    )
+                                                    SettingsCategoryRow(
+                                                        index = 2,
+                                                        count = 3,
+                                                        accentIndex = 2,
+                                                        icon = R.drawable.ic_code_24dp,
+                                                        title = stringResource(R.string.lab_features_title),
+                                                        subtitle = labStatus,
+                                                        onClick = {
+                                                            startActivity(android.content.Intent(this@SettingsActivity, LabFeaturesActivity::class.java))
+                                                        }
+                                                    )
                                                 }
-                                                val labIndex = SettingsCategory.entries.size
-                                                val (labContainer, labOnContainer) = settingsCategoryAccent(labIndex)
-                                                SegmentedListItem(
-                                                    onClick = {
-                                                        startActivity(android.content.Intent(this@SettingsActivity, LabFeaturesActivity::class.java))
-                                                    },
-                                                    shapes = ListItemDefaults.segmentedShapes(
-                                                        index = labIndex,
-                                                        count = categoryCount
-                                                    ),
-                                                    colors = ListItemDefaults.segmentedColors(
-                                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                                                    ),
-                                                    contentPadding = PaddingValues(vertical = 14.dp, horizontal = 14.dp),
-                                                    leadingContent = {
-                                                        ShizukuIcon(
-                                                            icon = R.drawable.ic_code_24dp,
-                                                            contentDescription = null,
-                                                            tint = labOnContainer,
-                                                            modifier = Modifier
-                                                                .background(labContainer, CircleShape)
-                                                                .padding(10.dp)
-                                                        )
-                                                    },
-                                                    supportingContent = { Text(stringResource(R.string.lab_features_summary)) }
-                                                ) {
-                                                    Text(stringResource(R.string.lab_features_title))
+
+                                                SettingsSection(stringResource(R.string.settings_group_security)) {
+                                                    SettingsCategoryRow(
+                                                        index = 0,
+                                                        count = 1,
+                                                        accentIndex = 1,
+                                                        icon = SettingsCategory.SECURITY.icon,
+                                                        title = stringResource(SettingsCategory.SECURITY.title),
+                                                        subtitle = securityStatus,
+                                                        onClick = { phoneRoute = PhoneSettingsRoute.Category(SettingsCategory.SECURITY) }
+                                                    )
+                                                }
+
+                                                SettingsSection(stringResource(R.string.settings_group_personalization)) {
+                                                    SettingsCategoryRow(
+                                                        index = 0,
+                                                        count = 2,
+                                                        accentIndex = 0,
+                                                        icon = SettingsCategory.APPEARANCE.icon,
+                                                        title = stringResource(SettingsCategory.APPEARANCE.title),
+                                                        subtitle = nightSummary,
+                                                        onClick = { phoneRoute = PhoneSettingsRoute.Category(SettingsCategory.APPEARANCE) }
+                                                    )
+                                                    SettingsCategoryRow(
+                                                        index = 1,
+                                                        count = 2,
+                                                        accentIndex = 2,
+                                                        icon = SettingsCategory.LANGUAGE.icon,
+                                                        title = stringResource(SettingsCategory.LANGUAGE.title),
+                                                        subtitle = languageSummary,
+                                                        onClick = { phoneRoute = PhoneSettingsRoute.Category(SettingsCategory.LANGUAGE) }
+                                                    )
                                                 }
                                             }
                                         }
@@ -542,20 +566,19 @@ class SettingsActivity : AppActivity() {
                                                     stringResource(R.string.settings_boot_method_wireless)
                                                 }
 
-                                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                    SettingsSection(stringResource(R.string.settings_startup)) {
-                                                        SettingsSwitchItem(
-                                                            index = 0,
-                                                            count = 2,
-                                                            icon = R.drawable.ic_server_restart,
-                                                            title = stringResource(R.string.settings_start_on_boot),
-                                                            summary = stringResource(R.string.settings_start_on_boot_summary),
-                                                            checked = startOnBoot,
-                                                            onCheckedChange = { updateStartOnBoot(it) }
-                                                        )
+                                                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                                    SettingsMasterSwitchCard(
+                                                        title = stringResource(R.string.settings_start_on_boot),
+                                                        summary = stringResource(R.string.settings_start_on_boot_summary),
+                                                        icon = R.drawable.ic_server_restart,
+                                                        checked = startOnBoot,
+                                                        onCheckedChange = { updateStartOnBoot(it) }
+                                                    )
+
+                                                    if (startOnBoot) {
                                                         SettingsItem(
-                                                            index = 1,
-                                                            count = 2,
+                                                            index = 0,
+                                                            count = 1,
                                                             icon = if (bootLaunchMethod == LaunchMethod.ROOT && isRooted) {
                                                                 R.drawable.ic_root_24dp
                                                             } else {
@@ -563,7 +586,6 @@ class SettingsActivity : AppActivity() {
                                                             },
                                                             title = stringResource(R.string.settings_boot_method_title),
                                                             summary = methodSummary,
-                                                            enabled = startOnBoot,
                                                             onClick = { showBootMethodDialog = true }
                                                         )
                                                     }
@@ -605,35 +627,32 @@ class SettingsActivity : AppActivity() {
 
                                             SettingsCategory.SECURITY -> item {
                                                 LaunchedEffect(Unit) { refreshSecurityState() }
-                                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                                     if (!serverRunning) {
-                                                        SettingsSection(stringResource(R.string.settings_security)) {
-                                                            SettingsItem(
-                                                                index = 0,
-                                                                count = 1,
-                                                                icon = R.drawable.ic_warning_24,
-                                                                title = stringResource(R.string.settings_security_server_stopped_title),
-                                                                summary = stringResource(R.string.settings_security_server_stopped_summary),
-                                                                showChevron = false,
-                                                                onClick = { refreshSecurityState() }
-                                                            )
-                                                        }
+                                                        SettingsItem(
+                                                            index = 0,
+                                                            count = 1,
+                                                            icon = R.drawable.ic_warning_24,
+                                                            title = stringResource(R.string.settings_security_server_stopped_title),
+                                                            summary = stringResource(R.string.settings_security_server_stopped_summary),
+                                                            showChevron = false,
+                                                            onClick = { refreshSecurityState() }
+                                                        )
                                                     } else {
+                                                        SettingsMasterSwitchCard(
+                                                            title = stringResource(R.string.settings_security_pause_access_title),
+                                                            summary = stringResource(R.string.settings_security_pause_access_summary),
+                                                            icon = R.drawable.ic_shield_24,
+                                                            checked = securityPolicy.accessPaused,
+                                                            onCheckedChange = { paused ->
+                                                                updateSecurityPolicy { it.copy(accessPaused = paused) }
+                                                            }
+                                                        )
+
                                                         SettingsSection(stringResource(R.string.settings_security_section_protection)) {
                                                             SettingsSwitchItem(
                                                                 index = 0,
-                                                                count = 2,
-                                                                icon = R.drawable.ic_shield_24,
-                                                                title = stringResource(R.string.settings_security_pause_access_title),
-                                                                summary = stringResource(R.string.settings_security_pause_access_summary),
-                                                                checked = securityPolicy.accessPaused,
-                                                                onCheckedChange = { paused ->
-                                                                    updateSecurityPolicy { it.copy(accessPaused = paused) }
-                                                                }
-                                                            )
-                                                            SettingsSwitchItem(
-                                                                index = 1,
-                                                                count = 2,
+                                                                count = 1,
                                                                 icon = R.drawable.ic_shield_24,
                                                                 title = stringResource(R.string.settings_security_block_isolated_title),
                                                                 summary = stringResource(R.string.settings_security_block_isolated_summary),
@@ -761,6 +780,10 @@ class SettingsActivity : AppActivity() {
                                                 }
                                             }
 
+                                            SettingsCategory.AUTOMATION -> item {
+                                                ControlSettingsContent()
+                                            }
+
                                             SettingsCategory.APPEARANCE -> {
                                                 val showBlackNightTheme = nightMode != AppCompatDelegate.MODE_NIGHT_NO
                                                 val showSystemColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -768,7 +791,7 @@ class SettingsActivity : AppActivity() {
                                                     (if (showBlackNightTheme) 1 else 0) +
                                                     (if (showSystemColor) 1 else 0)
                                                 item {
-                                                    SettingsSection(stringResource(R.string.settings_user_interface)) {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                                                         SettingsItem(
                                                             index = 0,
                                                             count = itemCount,
@@ -816,7 +839,7 @@ class SettingsActivity : AppActivity() {
                                                 val showContributors = contributors.isNotBlank()
                                                 val itemCount = 2 + (if (showContributors) 1 else 0)
                                                 item {
-                                                    SettingsSection(stringResource(R.string.settings_language)) {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                                                         SettingsItem(
                                                             index = 0,
                                                             count = itemCount,
@@ -853,81 +876,6 @@ class SettingsActivity : AppActivity() {
                                                 }
                                             }
 
-                                            SettingsCategory.MODULES -> {
-                                                val showCustomPermissions = moduleAccessMode == ModuleSettings.AccessMode.CUSTOM
-                                                val accessItemCount = 3 + (if (showCustomPermissions) 1 else 0)
-                                                item {
-                                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                        SettingsSection(stringResource(R.string.modules_settings_title)) {
-                                                            var idx = 0
-                                                            SettingsItem(
-                                                                index = idx++,
-                                                                count = accessItemCount,
-                                                                icon = R.drawable.ic_settings_outline_24dp,
-                                                                title = stringResource(R.string.modules_access_mode),
-                                                                summary = stringResource(moduleAccessMode.labelRes),
-                                                                onClick = { showModuleModeDialog = true }
-                                                            )
-                                                            if (showCustomPermissions) {
-                                                                SettingsItem(
-                                                                    index = idx++,
-                                                                    count = accessItemCount,
-                                                                    icon = R.drawable.ic_add_24,
-                                                                    title = stringResource(R.string.modules_custom_permissions),
-                                                                    summary = stringResource(R.string.modules_custom_permissions_summary),
-                                                                    onClick = { showCustomPermissionsDialog = true }
-                                                                )
-                                                            }
-                                                            SettingsSwitchItem(
-                                                                index = idx++,
-                                                                count = accessItemCount,
-                                                                icon = R.drawable.ic_terminal_24,
-                                                                title = stringResource(R.string.modules_background_actions),
-                                                                summary = stringResource(R.string.modules_background_actions_summary),
-                                                                checked = allowBackgroundActions,
-                                                                onCheckedChange = { enabled ->
-                                                                    ModuleSettings.setAllowBackgroundActions(enabled)
-                                                                    allowBackgroundActions = enabled
-                                                                }
-                                                            )
-                                                            SettingsItem(
-                                                                index = idx,
-                                                                count = accessItemCount,
-                                                                icon = R.drawable.ic_outline_notifications_active_24,
-                                                                title = stringResource(R.string.update_settings_title),
-                                                                summary = stringResource(R.string.update_settings_entry_summary),
-                                                                onClick = { phoneRoute = PhoneSettingsRoute.UpdateSettings }
-                                                            )
-                                                        }
-                                                        SettingsSection(stringResource(R.string.settings_modules_recommendations)) {
-                                                            SettingsSwitchItem(
-                                                                index = 0,
-                                                                count = 2,
-                                                                icon = R.drawable.ic_warning_24,
-                                                                title = stringResource(R.string.modules_recommand_webui),
-                                                                summary = stringResource(R.string.modules_recommand_webui_summary),
-                                                                checked = recommandWebUi,
-                                                                onCheckedChange = { enabled ->
-                                                                    ModuleSettings.setRecommandForWebUi(enabled)
-                                                                    recommandWebUi = enabled
-                                                                }
-                                                            )
-                                                            SettingsSwitchItem(
-                                                                index = 1,
-                                                                count = 2,
-                                                                icon = R.drawable.ic_warning_24,
-                                                                title = stringResource(R.string.modules_recommand_action),
-                                                                summary = stringResource(R.string.modules_recommand_action_summary),
-                                                                checked = recommandAction,
-                                                                onCheckedChange = { enabled ->
-                                                                    ModuleSettings.setRecommandForAction(enabled)
-                                                                    recommandAction = enabled
-                                                                }
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
                                         }
                                     }
                                 }
@@ -1059,68 +1007,6 @@ class SettingsActivity : AppActivity() {
                                     AppCompatDelegate.setDefaultNightMode(value)
                                     showNightDialog = false
                                     recreate()
-                                }
-                            )
-                        }
-                    }
-                }
-
-                if (showModuleModeDialog) {
-                    val moduleModes = remember {
-                        listOf(
-                            ModuleSettings.AccessMode.SAFE,
-                            ModuleSettings.AccessMode.CUSTOM,
-                            ModuleSettings.AccessMode.FULL
-                        )
-                    }
-                    val choices = remember {
-                        moduleModes.map {
-                            ChoiceOption(title = getString(it.labelRes), summary = getString(it.summaryRes), icon = R.drawable.ic_adb_24dp)
-                        }
-                    }
-                    val selectedIndex = moduleModes.indexOf(moduleAccessMode)
-                    if (isWatch) {
-                        moe.shizuku.manager.ui.compose.WearShizukuTheme {
-                            WearChoiceDialog(
-                                title = stringResource(R.string.modules_access_mode),
-                                choices = choices,
-                                selectedIndex = selectedIndex,
-                                onDismiss = { showModuleModeDialog = false },
-                                onSelect = { index ->
-                                    val mode = moduleModes[index]
-                                    ModuleSettings.setAccessMode(mode)
-                                    moduleAccessMode = mode
-                                    showModuleModeDialog = false
-                                }
-                            )
-                        }
-                    } else if (isTv) {
-                        moe.shizuku.manager.ui.compose.TvShizukuTheme(wrapSurface = false) {
-                            TvChoiceDialog(
-                                title = stringResource(R.string.modules_access_mode),
-                                choices = choices,
-                                selectedIndex = selectedIndex,
-                                onDismiss = { showModuleModeDialog = false },
-                                onSelect = { index ->
-                                    val mode = moduleModes[index]
-                                    ModuleSettings.setAccessMode(mode)
-                                    moduleAccessMode = mode
-                                    showModuleModeDialog = false
-                                }
-                            )
-                        }
-                    } else {
-                        ShizukuExpressiveTheme {
-                            ChoiceDialog(
-                                title = stringResource(R.string.modules_access_mode),
-                                choices = choices,
-                                selectedIndex = selectedIndex,
-                                onDismiss = { showModuleModeDialog = false },
-                                onSelect = { index ->
-                                    val mode = moduleModes[index]
-                                    ModuleSettings.setAccessMode(mode)
-                                    moduleAccessMode = mode
-                                    showModuleModeDialog = false
                                 }
                             )
                         }
@@ -1313,45 +1199,6 @@ class SettingsActivity : AppActivity() {
                     }
                 }
 
-                if (showCustomPermissionsDialog) {
-                    if (isWatch) {
-                        moe.shizuku.manager.ui.compose.WearShizukuTheme {
-                            WearCustomPermissionsDialog(
-                                value = customPermissions,
-                                onDismiss = { showCustomPermissionsDialog = false },
-                                onSave = { value ->
-                                    ModuleSettings.setCustomPermissions(value)
-                                    customPermissions = value
-                                    showCustomPermissionsDialog = false
-                                }
-                            )
-                        }
-                    } else if (isTv) {
-                        moe.shizuku.manager.ui.compose.TvShizukuTheme(wrapSurface = false) {
-                            TvCustomPermissionsDialog(
-                                value = customPermissions,
-                                onDismiss = { showCustomPermissionsDialog = false },
-                                onSave = { value ->
-                                    ModuleSettings.setCustomPermissions(value)
-                                    customPermissions = value
-                                    showCustomPermissionsDialog = false
-                                }
-                            )
-                        }
-                    } else {
-                        ShizukuExpressiveTheme {
-                            CustomPermissionsDialog(
-                                value = customPermissions,
-                                onDismiss = { showCustomPermissionsDialog = false },
-                                onSave = { value ->
-                                    ModuleSettings.setCustomPermissions(value)
-                                    customPermissions = value
-                                    showCustomPermissionsDialog = false
-                                }
-                            )
-                        }
-                    }
-                }
             }
         }
     }

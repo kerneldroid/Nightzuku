@@ -113,14 +113,6 @@
             android:exported="false"
             android:label="@string/lab_features_title" />
         <activity
-            android:name=".module.ModulesActivity"
-            android:exported="false"
-            android:label="@string/modules_title" />
-        <activity
-            android:name=".module.ModuleWebViewActivity"
-            android:exported="false"
-            android:label="@string/modules_webui" />
-        <activity
             android:name=".starter.StarterActivity"
             android:label="@string/starter" />
         <activity
@@ -167,12 +159,6 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/adb_pairing_accessibility_config" />
         </service>
-
-        <service
-            android:name=".module.update.ModuleUpdateJobService"
-            android:enabled="true"
-            android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service
             android:name=".receiver.AdbBootStartJobService"
@@ -234,12 +220,35 @@
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <provider
-            android:name=".connector.ShizukuConnectorProvider"
-            android:authorities="kerneldroid.nightzuku.connector"
+            android:name=".control.NightControlProvider"
+            android:authorities="kerneldroid.nightzuku.control"
             android:directBootAware="true"
             android:enabled="true"
             android:exported="true"
             tools:ignore="ExportedContentProvider" />
+
+        <receiver
+            android:name=".control.NightControlReceiver"
+            android:directBootAware="true"
+            android:enabled="false"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="kerneldroid.nightzuku.action.CONTROL" />
+            </intent-filter>
+        </receiver>
+
+        <activity
+            android:name=".control.ControlAccessRequestActivity"
+            android:directBootAware="true"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@style/GrantPermissions">
+            <intent-filter>
+                <action android:name="kerneldroid.nightzuku.intent.action.REQUEST_CONTROL_ACCESS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
     </application>
 
 </manifest>

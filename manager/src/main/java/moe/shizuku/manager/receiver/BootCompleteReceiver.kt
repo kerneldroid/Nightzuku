@@ -14,7 +14,6 @@ import kotlinx.coroutines.launch
 import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ShizukuSettings.LaunchMethod
-import moe.shizuku.manager.nightdog.NightDogClient
 import moe.shizuku.manager.service.DirectBootStartService
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.utils.EnvironmentUtils
@@ -42,17 +41,11 @@ class BootCompleteReceiver : BroadcastReceiver() {
             if (currentBootCount != -1) {
                 ShizukuSettings.setLastHandledBootCount(currentBootCount)
             }
-            if (Intent.ACTION_BOOT_COMPLETED == action) {
-                NightDogClient.onUserUnlocked(context)
-            }
             return
         }
 
         if (currentBootCount != -1 && ShizukuSettings.getLastHandledBootCount() == currentBootCount) {
             Log.d(AppConstants.TAG, "Boot start already succeeded for boot_count=$currentBootCount")
-            if (Intent.ACTION_BOOT_COMPLETED == action) {
-                NightDogClient.onUserUnlocked(context)
-            }
             return
         }
 

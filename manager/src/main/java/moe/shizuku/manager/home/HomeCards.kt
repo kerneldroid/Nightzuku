@@ -103,7 +103,6 @@ internal fun HomeScreen(
     onSettings: () -> Unit,
     onAbout: () -> Unit,
     onStop: () -> Unit,
-    onModules: () -> Unit,
     onManageApps: () -> Unit,
     onTerminal: () -> Unit,
     onStartRoot: () -> Unit,
@@ -184,7 +183,6 @@ internal fun HomeScreen(
             onSettings = onSettings,
             onAbout = onAbout,
             onStop = onStop,
-            onModules = onModules,
             onManageApps = onManageApps,
             onTerminal = onTerminal,
             onStartRoot = onStartRoot,
@@ -212,7 +210,6 @@ internal fun HomeScreen(
     onSettings: () -> Unit,
     onAbout: () -> Unit,
     onStop: () -> Unit,
-    onModules: () -> Unit,
     onManageApps: () -> Unit,
     onTerminal: () -> Unit,
     onStartRoot: () -> Unit,
@@ -369,7 +366,7 @@ internal fun HomeScreen(
                     HomeGroup(title = stringResource(R.string.home_section_manage)) {
                         HomeRow(
                             index = 0,
-                            count = 3,
+                            count = 2,
                             icon = R.drawable.ic_system_icon,
                             title = manageTitle,
                             summary = manageBody,
@@ -378,20 +375,7 @@ internal fun HomeScreen(
                         )
                         HomeRow(
                             index = 1,
-                            count = 3,
-                            icon = R.drawable.ic_adb_24dp,
-                            title = stringResource(R.string.modules_title),
-                            summary = if (running) {
-                                stringResource(R.string.home_modules_description)
-                            } else {
-                                stringResource(R.string.home_status_service_not_running, stringResource(R.string.app_name))
-                            },
-                            enabled = running,
-                            onClick = onModules
-                        )
-                        HomeRow(
-                            index = 2,
-                            count = 3,
+                            count = 2,
                             icon = R.drawable.ic_terminal_24,
                             title = stringResource(R.string.home_terminal_title),
                             summary = if (running) {

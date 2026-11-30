@@ -6,10 +6,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Code
@@ -28,7 +26,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.AlertDialog as WearAlertDialog
@@ -40,11 +37,10 @@ import androidx.wear.compose.material3.Text as WearText
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
 import moe.shizuku.manager.app.AppActivity
-import moe.shizuku.manager.module.ModuleSettings
 import moe.shizuku.manager.nightdog.NightDogClient
 import moe.shizuku.manager.ui.compose.SettingsItem
+import moe.shizuku.manager.ui.compose.SettingsMasterSwitchCard
 import moe.shizuku.manager.ui.compose.SettingsSection
-import moe.shizuku.manager.ui.compose.SettingsSwitchItem
 import moe.shizuku.manager.ui.compose.ShizukuExpressiveTheme
 import moe.shizuku.manager.ui.compose.ShizukuLazyScaffold
 import rikka.shizuku.Shizuku
@@ -63,9 +59,7 @@ class LabFeaturesActivity : AppActivity() {
 
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
-            var connectorEnabled by remember { mutableStateOf(ModuleSettings.isConnectorEnabled()) }
             var nightDogEnabled by remember { mutableStateOf(NightDogClient.isEnabled()) }
-            var showUnsafeDialog by remember { mutableStateOf(false) }
             var showNightDogDialog by remember { mutableStateOf(false) }
 
             val watchdogStatus by NightDogClient.watchdogStatus.collectAsState()
@@ -172,56 +166,7 @@ class LabFeaturesActivity : AppActivity() {
                                     }
                                 )
                             }
-                            item {
-                                WearSwitchButton(
-                                    checked = connectorEnabled,
-                                    onCheckedChange = { enabled ->
-                                        if (enabled) {
-                                            showUnsafeDialog = true
-                                        } else {
-                                            connectorEnabled = false
-                                            ModuleSettings.setConnectorEnabled(false)
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = {
-                                        WearText(text = stringResource(R.string.shizuku_connectors_title))
-                                    },
-                                    secondaryLabel = {
-                                        WearText(text = stringResource(R.string.shizuku_connectors_summary))
-                                    },
-                                    icon = {
-                                        WearIcon(
-                                            painter = painterResource(R.drawable.ic_baseline_link_24),
-                                            contentDescription = null
-                                        )
-                                    }
-                                )
-                            }
                         }
-                    }
-
-                    if (showUnsafeDialog) {
-                        WearAlertDialog(
-                            visible = true,
-                            onDismissRequest = { showUnsafeDialog = false },
-                            title = { WearText(stringResource(R.string.unsafe_warning_title)) },
-                            text = { WearText(stringResource(R.string.unsafe_warning_message)) },
-                            confirmButton = {
-                                WearButton(onClick = {
-                                    showUnsafeDialog = false
-                                    connectorEnabled = true
-                                    ModuleSettings.setConnectorEnabled(true)
-                                }) {
-                                    WearText(stringResource(android.R.string.ok))
-                                }
-                            },
-                            dismissButton = {
-                                WearFilledTonalButton(onClick = { showUnsafeDialog = false }) {
-                                    WearText(stringResource(android.R.string.cancel))
-                                }
-                            }
-                        )
                     }
 
                     if (showNightDogDialog) {
@@ -254,79 +199,33 @@ class LabFeaturesActivity : AppActivity() {
                         onNavigateUp = { finish() }
                     ) {
                         item {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SettingsSection(stringResource(R.string.nightdog_section_title)) {
-                                    SettingsSwitchItem(
-                                        index = 0,
-                                        count = 2,
-                                        icon = R.drawable.ic_shield_24,
-                                        title = stringResource(R.string.nightdog_title),
-                                        summary = stringResource(R.string.nightdog_summary),
-                                        checked = nightDogEnabled,
-                                        onCheckedChange = { enabled ->
-                                            if (enabled) {
-                                                showNightDogDialog = true
-                                            } else {
-                                                NightDogClient.setEnabled(false)
-                                                nightDogEnabled = false
-                                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                SettingsMasterSwitchCard(
+                                    title = stringResource(R.string.nightdog_title),
+                                    summary = stringResource(R.string.nightdog_summary),
+                                    icon = R.drawable.ic_shield_24,
+                                    checked = nightDogEnabled,
+                                    onCheckedChange = { enabled ->
+                                        if (enabled) {
+                                            showNightDogDialog = true
+                                        } else {
+                                            NightDogClient.setEnabled(false)
+                                            nightDogEnabled = false
                                         }
-                                    )
-                                    SettingsItem(
-                                        index = 1,
-                                        count = 2,
-                                        icon = R.drawable.ic_server_restart,
-                                        title = stringResource(R.string.home_refresh),
-                                        summary = statusSummary,
-                                        showChevron = false,
-                                        onClick = { refreshTelemetry() }
-                                    )
-                                }
+                                    }
+                                )
 
-                                Spacer(Modifier.height(4.dp))
-
-                                SettingsSection(stringResource(R.string.lab_features_summary)) {
-                                    SettingsSwitchItem(
-                                        index = 0,
-                                        count = 1,
-                                        icon = R.drawable.ic_baseline_link_24,
-                                        title = stringResource(R.string.shizuku_connectors_title),
-                                        summary = stringResource(R.string.shizuku_connectors_summary),
-                                        checked = connectorEnabled,
-                                        onCheckedChange = { enabled ->
-                                            if (enabled) {
-                                                showUnsafeDialog = true
-                                            } else {
-                                                connectorEnabled = false
-                                                ModuleSettings.setConnectorEnabled(false)
-                                            }
-                                        }
-                                    )
-                                }
+                                SettingsItem(
+                                    index = 0,
+                                    count = 1,
+                                    icon = R.drawable.ic_server_restart,
+                                    title = stringResource(R.string.home_refresh),
+                                    summary = statusSummary,
+                                    showChevron = false,
+                                    onClick = { refreshTelemetry() }
+                                )
                             }
                         }
-                    }
-
-                    if (showUnsafeDialog) {
-                        AlertDialog(
-                            onDismissRequest = { showUnsafeDialog = false },
-                            title = { Text(stringResource(R.string.unsafe_warning_title)) },
-                            text = { Text(stringResource(R.string.unsafe_warning_message)) },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    showUnsafeDialog = false
-                                    connectorEnabled = true
-                                    ModuleSettings.setConnectorEnabled(true)
-                                }) {
-                                    Text(stringResource(android.R.string.ok))
-                                }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { showUnsafeDialog = false }) {
-                                    Text(stringResource(android.R.string.cancel))
-                                }
-                            }
-                        )
                     }
 
                     if (showNightDogDialog) {

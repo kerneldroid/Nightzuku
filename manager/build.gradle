@@ -4,7 +4,6 @@ import com.android.build.gradle.internal.tasks.CompileArtProfileTask
 plugins {
     id('com.android.application')
     id('org.jetbrains.kotlin.plugin.compose')
-    id('org.jetbrains.kotlin.plugin.serialization')
     id('dev.rikka.tools.refine')
 }
 
@@ -305,8 +304,6 @@ dependencies {
 
     implementation 'org.lsposed.hiddenapibypass:hiddenapibypass:6.2'
 
-    implementation 'com.squareup.okhttp3:okhttp:5.5.0'
-    implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0'
     implementation 'androidx.security:security-crypto:1.1.0'
 
     implementation 'io.coil-kt:coil-compose:2.7.0'

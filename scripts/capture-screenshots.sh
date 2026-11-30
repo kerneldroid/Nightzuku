@@ -9,8 +9,7 @@
 #   - artifacts/apk/nightzuku-debug.apk
 #   - artifacts/apk/shizutest-debug.apk
 #
-# The emulator gets the test module installed into the manager's module directory,
-# full module access enabled, and shizutest pre-granted in the server config so the
+# The emulator gets ShizuTest pre-granted in the server config so the
 # UI shows "Authorized 1 application" instead of an empty app list.
 
 set -euo pipefail
@@ -65,15 +64,6 @@ wait_text() {
     return 1
 }
 
-scroll_once() {
-    local size width height
-    size="$(adb_shell wm size | tr -d '\r')"
-    width="$(printf '%s\n' "$size" | sed -n 's/.*: \([0-9]*\)x\([0-9]*\).*/\1/p')"
-    height="$(printf '%s\n' "$size" | sed -n 's/.*: \([0-9]*\)x\([0-9]*\).*/\2/p')"
-    [ -n "$width" ] && [ -n "$height" ] || return 0
-    adb_shell input swipe "$((width / 2))" "$((height * 3 / 4))" "$((width / 2))" "$((height / 4))" 500
-}
-
 tap_text() {
     local needle="$1"
     adb_shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || return 1
@@ -104,23 +94,6 @@ log "installing APKs"
 "$ADB" uninstall "$TEST_PKG" >/dev/null 2>&1 || true
 "$ADB" install -g "$MANAGER_APK" >/dev/null
 "$ADB" install -g "$TEST_APK" >/dev/null
-
-if [ "$SCREEN" = "phone" ]; then
-    log "installing the ADB test module"
-    tar -C test-modules -cf - adb-test-module \
-        | adb_shell "run-as ${MANAGER_PKG} sh -c 'mkdir -p files/adb_modules && cd files/adb_modules && rm -rf adb-test-module && tar -xf -'"
-
-    log "trusting the test module and enabling full module access"
-    adb_shell "run-as ${MANAGER_PKG} sh -c 'mkdir -p /data/user_de/0/${MANAGER_PKG}/shared_prefs && cat > /data/user_de/0/${MANAGER_PKG}/shared_prefs/settings.xml'" <<'XML'
-<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
-<map>
-    <string name="adb_modules_access_mode">full</string>
-    <set name="adb_modules_trusted_modules">
-        <string>adb-test-module</string>
-    </set>
-</map>
-XML
-fi
 
 log "pre-granting shizutest in the server config"
 TEST_UID="$(adb_shell pm list packages -U "$TEST_PKG" | tr -d '\r' \
@@ -165,19 +138,16 @@ case "$SCREEN" in
     phone)
         MAIN_SHOT="main.png"
         APPS_SHOT="apps.png"
-        MODULES_SHOT="modules.png"
         SETTINGS_SHOT="settings.png"
         ;;
     wearos)
         MAIN_SHOT="main.png"
         APPS_SHOT="apps.png"
-        MODULES_SHOT=""
         SETTINGS_SHOT="settings.png"
         ;;
     tv)
         MAIN_SHOT="main.png"
         APPS_SHOT=""
-        MODULES_SHOT=""
         SETTINGS_SHOT="settings.png"
         ;;
     *)
@@ -211,29 +181,6 @@ if [ -n "$APPS_SHOT" ]; then
     wait_text "ShizuTest" 45 || log "warning: ShizuTest row not found"
     sleep 2
     shot "$APPS_SHOT"
-fi
-
-if [ -n "$MODULES_SHOT" ]; then
-    log "capturing ADB Modules"
-    start_activity moe.shizuku.manager.module.ModulesActivity
-    if ! wait_text "ADB Test Module" 20; then
-        for _ in 1 2 3; do
-            scroll_once
-            sleep 2
-            wait_text "ADB Test Module" 5 && break
-        done
-    fi
-    sleep 2
-    shot "$MODULES_SHOT"
-fi
-
-if [ "$SCREEN" = "phone" ]; then
-    log "capturing Module WebUI"
-    start_activity moe.shizuku.manager.module.ModuleWebViewActivity --es module_id adb-test-module
-    # The trusted test module pulls BeerCSS from jsDelivr; give it time to style the page.
-    wait_text "WebUI loaded" 20 || true
-    sleep 6
-    shot module-webui.png
 fi
 
 log "capturing Settings"

@@ -31,7 +31,6 @@ import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 import androidx.tv.material3.Text as TvText
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
-import moe.shizuku.manager.module.ModuleSettings
 import moe.shizuku.manager.nightdog.NightDogClient
 import moe.shizuku.manager.ui.compose.TvActionButton
 import moe.shizuku.manager.ui.compose.TvActionCard
@@ -48,13 +47,10 @@ fun TvLabMenuScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var connectorEnabled by remember { mutableStateOf(ModuleSettings.isConnectorEnabled()) }
     var nightDogEnabled by remember { mutableStateOf(NightDogClient.isEnabled()) }
-    var showUnsafeDialog by remember { mutableStateOf(false) }
     var showNightDogDialog by remember { mutableStateOf(false) }
 
     val nightDogFocusRequester = remember { FocusRequester() }
-    val connectorFocusRequester = remember { FocusRequester() }
     var lastDialogTrigger by remember { mutableStateOf<FocusRequester?>(null) }
 
     val watchdogStatus by NightDogClient.watchdogStatus.collectAsState()
@@ -64,9 +60,8 @@ fun TvLabMenuScreen(
         runCatching { nightDogFocusRequester.requestFocus() }
     }
 
-    val anyDialogOpen = showUnsafeDialog || showNightDogDialog
-    LaunchedEffect(anyDialogOpen) {
-        if (!anyDialogOpen) {
+    LaunchedEffect(showNightDogDialog) {
+        if (!showNightDogDialog) {
             val target = lastDialogTrigger
             if (target != null) {
                 runCatching { target.requestFocus() }
@@ -158,66 +153,7 @@ fun TvLabMenuScreen(
                     }
                 )
             }
-
-            item {
-                TvText(
-                    text = stringResource(R.string.lab_features_summary),
-                    style = TvMaterialTheme.typography.titleMedium,
-                    color = TvMaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                )
-            }
-
-            item {
-                TvToggleCard(
-                    title = stringResource(R.string.shizuku_connectors_title),
-                    summary = stringResource(R.string.shizuku_connectors_summary),
-                    checked = connectorEnabled,
-                    icon = R.drawable.ic_baseline_link_24,
-                    shape = TvMaterialTheme.shapes.large,
-                    modifier = Modifier.focusRequester(connectorFocusRequester),
-                    onCheckedChange = { enabled ->
-                        if (enabled) {
-                            lastDialogTrigger = connectorFocusRequester
-                            showUnsafeDialog = true
-                        } else {
-                            connectorEnabled = false
-                            ModuleSettings.setConnectorEnabled(false)
-                        }
-                    }
-                )
-            }
         }
-    }
-
-    if (showUnsafeDialog) {
-        val cancelFocusRequester = remember { FocusRequester() }
-        TvDialog(
-            onDismissRequest = { showUnsafeDialog = false },
-            title = { TvText(stringResource(R.string.unsafe_warning_title)) },
-            text = { TvText(stringResource(R.string.unsafe_warning_message)) },
-            initialFocusRequester = cancelFocusRequester,
-            confirmButton = {
-                TvActionButton(
-                    onClick = {
-                        showUnsafeDialog = false
-                        connectorEnabled = true
-                        ModuleSettings.setConnectorEnabled(true)
-                    }
-                ) {
-                    TvText(stringResource(android.R.string.ok))
-                }
-            },
-            dismissButton = {
-                TvSecondaryButton(
-                    onClick = { showUnsafeDialog = false },
-                    modifier = Modifier.focusRequester(cancelFocusRequester)
-                ) {
-                    TvText(stringResource(android.R.string.cancel))
-                }
-            }
-        )
     }
 
     if (showNightDogDialog) {

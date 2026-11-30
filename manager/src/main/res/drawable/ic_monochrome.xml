@@ -1,14 +1,49 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-  <path
-      android:fillColor="#FF000000"
-      android:pathData="M64.22,36.3H43.78L33.56,54 43.78,71.7h2.08a1.5,1.5 0,1 1,1.78 0H64.22L74.44,54Z"
-      android:strokeAlpha="0.45"
-      android:fillAlpha="0.45"/>
-  <path
-      android:fillColor="#FF000000"
-      android:pathData="M64,57.5a26.52,26.52 0,0 0,-4 -1,25.47 25.47,0 0,0 -9,0.5 25.48,25.48 0,0 0,-9 -5,24.92 24.92,0 0,0 -5,-1 24.8,24.8 0,0 0,-9.5 -10.5A20.55,20.55 0,0 0,21 51a26,26 0,0 0,-11 8c-1.79,2.24 -4.92,6.15 -5,11C4.83,80 17.8,87.15 23,90a51.88,51.88 0,0 0,19 6,15.21 15.21,0 0,0 9,-2c4.38,-2.64 5.92,-6.92 7,-10a27.67,27.67 0,0 0,1 -14,30.15 30.15,0 0,0 4,-8A37.08,37.08 0,0 0,64 57.5ZM28.25,63.25a1.5,1.5 0,1 1,1.5 -1.5A1.5,1.5 0,0 1,28.25 63.25ZM46.75,72a1.5,1.5 0,1 1,1.5 -1.5A1.5,1.5 0,0 1,46.75 72Z"/>
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Alpha mask for wallpaper-tinted launcher icons. The lenses are transparent. -->
+    <group android:translateX="22" android:translateY="21" android:scaleX=".25" android:scaleY=".25">
+        <path
+            android:pathData="M150 62Q171.5 45 193 62M157 71Q171.5 60 186 71"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="9"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="m160 84 9 7-9 7m15 0h10"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="9"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <group android:translateX="-18" android:translateY="87" android:scaleX=".335" android:scaleY=".335">
+            <path
+                android:pathData="M57,202a120,120 0 1,1 240,0a120,120 0 1,1 -240,0Z M93,202a84,84 0 1,1 168,0a84,84 0 1,1 -168,0Z"
+                android:fillType="evenOdd"
+                android:fillColor="#FFFFFF" />
+            <path
+                android:pathData="M294,299a120,120 0 1,1 240,0a120,120 0 1,1 -240,0Z M330,299a84,84 0 1,1 168,0a84,84 0 1,1 -168,0Z"
+                android:fillType="evenOdd"
+                android:fillColor="#FFFFFF" />
+            <path
+                android:pathData="M265 233L329 255L312 287L251 264Z"
+                android:fillColor="#FFFFFF" />
+            <path
+                android:pathData="M166 164L198 211L141 224"
+                android:strokeColor="#FFFFFF"
+                android:strokeWidth="30"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+            <path
+                android:pathData="M373,299a41,41 0 1,1 82,0a41,41 0 1,1 -82,0Z"
+                android:fillColor="#FFFFFF" />
+            <path
+                android:pathData="M222 311L275 279Q284 274 288 286L303 337Q306 346 298 351L250 381Q241 386 238 375L218 323Q215 316 222 311Z"
+                android:fillColor="#FFFFFF" />
+            <path
+                android:pathData="M120 56L242 78M451 164L556 235"
+                android:strokeColor="#FFFFFF"
+                android:strokeWidth="44"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="miter" />
+        </group>
+    </group>
 </vector>

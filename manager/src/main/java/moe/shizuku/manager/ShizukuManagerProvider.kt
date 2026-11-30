@@ -15,7 +15,6 @@ import kerneldroid.nightzuku.api.NightClient
 import kerneldroid.nightzuku.api.NightProtocol
 import kerneldroid.nightzuku.api.NightProvider
 import moe.shizuku.api.BinderContainer
-import moe.shizuku.manager.module.ModuleRuntimeUtils
 import kerneldroid.nightzuku.util.SmartLogEngine
 import moe.shizuku.manager.settings.SecurityPolicyClient
 import moe.shizuku.manager.settings.SecurityPolicyState
@@ -31,7 +30,6 @@ class ShizukuManagerProvider : NightProvider() {
 
     companion object {
         private const val METHOD_SEND_USER_SERVICE = "sendUserService"
-        const val METHOD_VERIFY_HOST = "verifyNightzukuHost"
         private const val BINDER_TRANSACTION_REQUEST_BINDER_FOR_CLIENT = 10014
 
         internal fun handleClientBinderRequest(context: Context, method: String, extras: Bundle?): Bundle? {
@@ -148,28 +146,6 @@ class ShizukuManagerProvider : NightProvider() {
             val accepted = SmartLogManager.ingestPushedPayload(ctx, rawPayload)
             return Bundle().apply {
                 putBoolean("accepted", accepted)
-            }
-        }
-
-        if (method == METHOD_VERIFY_HOST) {
-            val ctx = context ?: return null
-            val signer = ModuleRuntimeUtils.getManagerSignerSha256(ctx)
-            val challenge = arg?.take(256).orEmpty()
-            val moduleId = extras?.getString("moduleId").orEmpty()
-            val token = ModuleRuntimeUtils.computeAttestationToken(moduleId, challenge, signer)
-            val digest = ModuleRuntimeUtils.computeAttestationDigest(moduleId, challenge, signer)
-            return Bundle().apply {
-                putBoolean("genuine", true)
-                putString("hostPackage", ModuleRuntimeUtils.HOST_PACKAGE_ID)
-                putString("hostVersion", BuildConfig.VERSION_NAME)
-                putInt("hostVersionCode", BuildConfig.VERSION_CODE)
-                putInt("modulesApiVersion", ModuleRuntimeUtils.HOST_API_VERSION)
-                putString("binderDescriptor", NightProtocol.DESCRIPTOR)
-                putString("moduleId", moduleId)
-                putString("challenge", challenge)
-                putString("signerSha256", signer)
-                putString("attestationToken", token)
-                putString("attestationSha256", digest)
             }
         }
 

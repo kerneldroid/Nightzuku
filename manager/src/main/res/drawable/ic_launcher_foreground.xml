@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Keep the glasses and wireless ADB glyph inside the 66dp safe zone. -->
+    <group android:translateX="22" android:translateY="21" android:scaleX=".25" android:scaleY=".25">
+        <!-- Cookie4Sided geometry from AndroidX Material 3.
+ Copyright 2024 The Android Open Source Project. Licensed under Apache-2.0. -->
+        <group android:translateX="117" android:translateY="24" android:scaleX="109" android:scaleY="109">
+            <path
+                android:pathData="M 0.87137,0.87078 C 0.81048,0.93176 0.71594,0.95913 0.62198,0.91859 C 0.60838,0.91272 0.59478,0.90686 0.58118,0.90099 C 0.52948,0.87868 0.47087,0.87873 0.41921,0.90112 C 0.40576,0.90695 0.39230,0.91278 0.37885,0.91861 C 0.19107,1.00000 0.00049,0.80973 0.08157,0.62181 C 0.08744,0.60821 0.09331,0.59461 0.09918,0.58101 C 0.12148,0.52932 0.12143,0.47070 0.09904,0.41904 C 0.09321,0.40559 0.08738,0.39214 0.08155,0.37869 C 0.00016,0.19091 0.19043,0.00033 0.37835,0.08141 C 0.39195,0.08728 0.40555,0.09314 0.41915,0.09901 C 0.47084,0.12132 0.52946,0.12127 0.58112,0.09888 C 0.59457,0.09305 0.60802,0.08722 0.62147,0.08139 C 0.80926,0.00000 0.99984,0.19027 0.91875,0.37819 C 0.91289,0.39179 0.90702,0.40539 0.90115,0.41899 C 0.87884,0.47068 0.87889,0.52930 0.90128,0.58096 C 0.90711,0.59441 0.91294,0.60786 0.91877,0.62131 C 0.95947,0.71520 0.93225,0.80979 0.87137,0.87078 Z"
+                android:fillColor="#293F67" />
+        </group>
+        <path
+            android:pathData="M150 62Q171.5 45 193 62M157 71Q171.5 60 186 71"
+            android:strokeColor="#A5BFF0"
+            android:strokeWidth="5.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="m160 84 9 7-9 7m15 0h10"
+            android:strokeColor="#A5BFF0"
+            android:strokeWidth="5.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <group android:translateX="-18" android:translateY="87" android:scaleX=".335" android:scaleY=".335">
+            <path
+                android:pathData="M45 143C86 101 151 52 247 54C344 55 419 96 470 148C531 209 561 285 554 363C550 417 531 463 511 503C478 570 450 627 435 800H-150V338C-150 254 -7 197 45 143Z"
+                android:fillColor="#5376B6" />
+            <path
+                android:pathData="M125 127C159 117 202 132 230 164C258 196 282 222 329 230C379 238 425 234 472 266C512 294 534 339 529 395C522 435 508 474 486 501C460 542 429 632 406 800H-150V353C-150 268 55 154 125 127Z"
+                android:fillColor="#86B3EA" />
+            <path
+                android:pathData="M265 233L329 255L312 287L251 264Z"
+                android:fillColor="#131D32" />
+            <path
+                android:pathData="M57,202a120,120 0 1,1 240,0a120,120 0 1,1 -240,0Z"
+                android:fillColor="#131D32" />
+            <path
+                android:pathData="M294,299a120,120 0 1,1 240,0a120,120 0 1,1 -240,0Z"
+                android:fillColor="#131D32" />
+            <path
+                android:pathData="M93,202a84,84 0 1,1 168,0a84,84 0 1,1 -168,0Z"
+                android:fillColor="#DAE8FE" />
+            <path
+                android:pathData="M330,299a84,84 0 1,1 168,0a84,84 0 1,1 -168,0Z"
+                android:fillColor="#DAE8FE" />
+            <path
+                android:pathData="M166 164L198 211L141 224"
+                android:strokeColor="#131D32"
+                android:strokeWidth="30"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+            <path
+                android:pathData="M373,299a41,41 0 1,1 82,0a41,41 0 1,1 -82,0Z"
+                android:fillColor="#131D32" />
+            <path
+                android:pathData="M222 311L275 279Q284 274 288 286L303 337Q306 346 298 351L250 381Q241 386 238 375L218 323Q215 316 222 311Z"
+                android:fillColor="#3E5F99" />
+            <path
+                android:pathData="M120 56L242 78M451 164L556 235"
+                android:strokeColor="#263D66"
+                android:strokeWidth="55"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="miter" />
+            <path
+                android:pathData="M120 56L242 78M451 164L556 235"
+                android:strokeColor="#A5BFF0"
+                android:strokeWidth="44"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="miter" />
+        </group>
+    </group>
+</vector>
