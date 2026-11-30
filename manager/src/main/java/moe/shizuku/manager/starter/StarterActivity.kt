@@ -415,6 +415,20 @@ private class ViewModel(
                             }
                             postResult()
                         }
+                        if (ShizukuSettings.isAdbTcpModeEnabled()) {
+                            val targetPort = ShizukuSettings.getAdbTcpPort()
+                            if (port != targetPort) {
+                                runCatching {
+                                    val tcpResp = client.enableTcpIp(targetPort)
+                                    if (tcpResp.isNotEmpty()) {
+                                        appendLine(tcpResp)
+                                        postResult()
+                                    }
+                                }.onFailure {
+                                    Log.w(moe.shizuku.manager.AppConstants.TAG, "Auto-switch adbd to tcpip:$targetPort failed", it)
+                                }
+                            }
+                        }
                     } finally {
                         cancelHandle.dispose()
                     }

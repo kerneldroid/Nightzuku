@@ -195,8 +195,8 @@
     <string name="lab_features_summary">Экспериментальные возможности</string>
     <string name="nightdog_section_title">Сторожевой таймер сервера NightDog</string>
     <string name="nightdog_title">Сторожевой таймер NightDog</string>
-    <string name="nightdog_summary">Мониторинг здоровья сервера и автовосстановление при зависаниях</string>
-    <string name="nightdog_description">NightDog отслеживает отзывчивость главного потока сервера через периодические сигналы (heartbeat) и состояние критических системных служб (package, activity, user, appops) через Binder linkToDeath. При зависании сервера или потере служб NightDog перезапускает процесс через загрузчик.</string>
+    <string name="nightdog_summary">Внутрисерверный watchdog от зависаний и потери системных служб</string>
+    <string name="nightdog_description">NightDog работает только внутри shizuku_server: отслеживает главный поток через heartbeat и системные службы (package, activity, user, appops) через Binder linkToDeath. Он не перезапускает сервер, убитый извне — для этого используйте автозапуск или Автоматизацию и Интенты.</string>
     <string name="nightdog_status_active_summary">NightDog активен (служб: %1$d, перепривязок: %2$d)</string>
     <string name="nightdog_status_inactive_summary">NightDog неактивен</string>
 
@@ -349,6 +349,15 @@
     <string name="settings_boot_retries_summary">%1$d попыт.</string>
     <string name="settings_boot_fallback_notification_title">Уведомление при неудаче</string>
     <string name="settings_boot_fallback_notification_summary">Подсказка, если порт Wi-Fi ADB не найден</string>
+    <string name="settings_adb_options_section">Параметры ADB</string>
+    <string name="settings_adb_tcp_mode_title">Автоперевод ADB в TCP-режим</string>
+    <string name="settings_adb_tcp_mode_summary">Переключать adbd на tcpip:%1$d после запуска по Wi-Fi</string>
+    <string name="settings_adb_tcp_port_title">Порт ADB TCP</string>
+    <string name="settings_adb_tcp_port_hint">Порт (1024–65535)</string>
+    <string name="settings_adb_disable_wifi_after_start_title">Выключать отладку по Wi-Fi после старта</string>
+    <string name="settings_adb_disable_wifi_after_start_summary">Устанавливать adb_wifi_enabled = 0 после запуска сервера</string>
+    <string name="settings_adb_disable_usb_on_stop_title">Выключать отладку по USB при остановке</string>
+    <string name="settings_adb_disable_usb_on_stop_summary">Устанавливать adb_enabled = 0 перед остановкой сервера</string>
     <string name="tv_action_back">Назад</string>
     <string name="tv_state_on">ВКЛ</string>
     <string name="tv_state_off">ВЫКЛ</string>

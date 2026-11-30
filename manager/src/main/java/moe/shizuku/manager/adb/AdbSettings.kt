@@ -187,6 +187,55 @@ object AdbSettings {
         readInt(resolver, KEY_WIFI_ADB) == 1
 
     /**
+     * Disables Wireless debugging (`adb_wifi_enabled = 0`) after startup.
+     * Uses `shizuku_server` (which holds `MANAGE_DEBUGGING`, required on Android 17+) first,
+     * falling back to direct `Settings.Global.putInt` on Android 11–16 when `WRITE_SECURE_SETTINGS`
+     * is granted.
+     */
+    @JvmStatic
+    fun disableWirelessAdb(context: Context): Boolean {
+        return writeGlobalInt(context, KEY_WIFI_ADB, 0)
+    }
+
+    /**
+     * Disables USB debugging (`adb_enabled = 0`).
+     * Must be invoked before `Shizuku.exit()` so `shizuku_server` can execute the write on
+     * Android 17+ where `MANAGE_DEBUGGING` is required.
+     */
+    @JvmStatic
+    fun disableUsbAdb(context: Context): Boolean {
+        return writeGlobalInt(context, Settings.Global.ADB_ENABLED, 0)
+    }
+
+    /**
+     * Applies configured ADB cleanup actions immediately before stopping the server.
+     */
+    @JvmStatic
+    fun applyOnStopPolicy(context: Context?) {
+        val ctx = context ?: return
+        if (moe.shizuku.manager.ShizukuSettings.isDisableUsbAdbOnStopEnabled()) {
+            runCatching { disableUsbAdb(ctx) }
+                .onFailure { Log.w(TAG, "Failed to disable USB debugging on stop", it) }
+        }
+    }
+
+    private fun writeGlobalInt(context: Context, key: String, value: Int): Boolean {
+        if (NightClient.pingBinder() && writeThroughServer(listOf(key to value.toString()))) {
+            return true
+        }
+        val directAllowed = context.checkSelfPermission(
+            Manifest.permission.WRITE_SECURE_SETTINGS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (directAllowed) {
+            return runCatching {
+                Settings.Global.putInt(context.contentResolver, key, value)
+                true
+            }.getOrDefault(false)
+        }
+        return false
+    }
+
+    /**
      * Runs `settings put global <key> <value>` through the Nightzuku server.
      * The server runs as shell or root and therefore holds MANAGE_DEBUGGING.
      */

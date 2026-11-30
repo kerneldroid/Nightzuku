@@ -22,8 +22,15 @@ object ShizukuSettings {
     private const val BOOT_DISCOVERY_TIMEOUT_SECONDS = "boot_discovery_timeout_seconds"
     private const val BOOT_MAX_RETRIES = "boot_max_retries"
     private const val BOOT_FALLBACK_NOTIFICATION = "boot_fallback_notification"
+    private const val ADB_TCP_MODE_ENABLED = "adb_tcp_mode_enabled"
+    private const val ADB_TCP_PORT = "adb_tcp_port"
+    private const val ADB_DISABLE_WIFI_AFTER_START = "adb_disable_wifi_after_start"
+    private const val ADB_DISABLE_USB_ON_STOP = "adb_disable_usb_on_stop"
     const val DEFAULT_BOOT_DISCOVERY_TIMEOUT_SECONDS = 25
     const val DEFAULT_BOOT_MAX_RETRIES = 4
+    const val DEFAULT_ADB_TCP_PORT = 5555
+    const val MIN_ADB_TCP_PORT = 1024
+    const val MAX_ADB_TCP_PORT = 65535
     private const val STUB_NOTICE_COUNT = "stub_notice_count"
     private const val STUB_NOTICE_DONE = "stub_notice_done"
     private const val STUB_NOTICE_LIMIT = 2
@@ -183,6 +190,50 @@ object ShizukuSettings {
     @JvmStatic
     fun setBootFallbackNotificationEnabled(enabled: Boolean) {
         getPreferences().edit().putBoolean(BOOT_FALLBACK_NOTIFICATION, enabled).apply()
+    }
+
+    @JvmStatic
+    fun isAdbTcpModeEnabled(): Boolean {
+        return getPreferences().getBoolean(ADB_TCP_MODE_ENABLED, false)
+    }
+
+    @JvmStatic
+    fun setAdbTcpModeEnabled(enabled: Boolean) {
+        getPreferences().edit().putBoolean(ADB_TCP_MODE_ENABLED, enabled).apply()
+    }
+
+    @JvmStatic
+    fun getAdbTcpPort(): Int {
+        return getPreferences()
+            .getInt(ADB_TCP_PORT, DEFAULT_ADB_TCP_PORT)
+            .coerceIn(MIN_ADB_TCP_PORT, MAX_ADB_TCP_PORT)
+    }
+
+    @JvmStatic
+    fun setAdbTcpPort(port: Int) {
+        getPreferences().edit()
+            .putInt(ADB_TCP_PORT, port.coerceIn(MIN_ADB_TCP_PORT, MAX_ADB_TCP_PORT))
+            .apply()
+    }
+
+    @JvmStatic
+    fun isDisableWifiAdbAfterStartEnabled(): Boolean {
+        return getPreferences().getBoolean(ADB_DISABLE_WIFI_AFTER_START, false)
+    }
+
+    @JvmStatic
+    fun setDisableWifiAdbAfterStartEnabled(enabled: Boolean) {
+        getPreferences().edit().putBoolean(ADB_DISABLE_WIFI_AFTER_START, enabled).apply()
+    }
+
+    @JvmStatic
+    fun isDisableUsbAdbOnStopEnabled(): Boolean {
+        return getPreferences().getBoolean(ADB_DISABLE_USB_ON_STOP, false)
+    }
+
+    @JvmStatic
+    fun setDisableUsbAdbOnStopEnabled(enabled: Boolean) {
+        getPreferences().edit().putBoolean(ADB_DISABLE_USB_ON_STOP, enabled).apply()
     }
 
     @JvmStatic

@@ -168,6 +168,52 @@ class AdbClient @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Switches `adbd` into TCP/IP listening mode on [port] via the ADB `tcpip:<port>` service.
+     *
+     * Because `adbd` restarts itself immediately after accepting `tcpip:<port>`, an EOF or socket
+     * close after `A_OKAY` is treated as normal completion.
+     */
+    fun enableTcpIp(port: Int): String {
+        require(port in 1..65535) { "Invalid ADB TCP port: $port" }
+        val localId = 2
+        val output = StringBuilder()
+        write(A_OPEN, localId, 0, "tcpip:$port")
+
+        var message = read()
+        when (message.command) {
+            A_OKAY -> {
+                try {
+                    while (true) {
+                        message = read()
+                        val remoteId = message.arg0
+                        if (message.command == A_WRTE) {
+                            if (message.data_length > 0 && message.data != null) {
+                                output.append(String(message.data))
+                            }
+                            write(A_OKAY, localId, remoteId)
+                        } else if (message.command == A_CLSE) {
+                            write(A_CLSE, localId, remoteId)
+                            break
+                        } else {
+                            break
+                        }
+                    }
+                } catch (_: IOException) {
+                    // adbd closes the connection while restarting into TCP mode.
+                }
+            }
+            A_CLSE -> {
+                write(A_CLSE, localId, message.arg0)
+                throw AdbException("adbd rejected tcpip:$port")
+            }
+            else -> {
+                error("not A_OKAY or A_CLSE")
+            }
+        }
+        return output.toString().trim()
+    }
+
     private fun write(command: Int, arg0: Int, arg1: Int, data: ByteArray? = null) = write(AdbMessage(command, arg0, arg1, data))
 
     private fun write(command: Int, arg0: Int, arg1: Int, data: String) = write(AdbMessage(command, arg0, arg1, data))

@@ -117,4 +117,57 @@ class AdbSettingsTest {
             AdbSettings.prepareWirelessAdbForBoot(context, sdkInt = 34)
         )
     }
+
+    @Test
+    fun `disableWirelessAdb and disableUsbAdb clear settings when WRITE_SECURE_SETTINGS is held`() {
+        shadowOf(context).grantPermissions(Manifest.permission.WRITE_SECURE_SETTINGS)
+        Settings.Global.putInt(resolver, "adb_wifi_enabled", 1)
+        Settings.Global.putInt(resolver, Settings.Global.ADB_ENABLED, 1)
+
+        assertTrue(AdbSettings.disableWirelessAdb(context))
+        assertEquals(0, Settings.Global.getInt(resolver, "adb_wifi_enabled", -1))
+
+        moe.shizuku.manager.ShizukuSettings.initialize(context)
+        moe.shizuku.manager.ShizukuSettings.setDisableUsbAdbOnStopEnabled(true)
+        AdbSettings.applyOnStopPolicy(context)
+        assertEquals(0, Settings.Global.getInt(resolver, Settings.Global.ADB_ENABLED, -1))
+    }
+
+    @Test
+    fun `ADB TCP mode and port settings persist and clamp port range`() {
+        moe.shizuku.manager.ShizukuSettings.initialize(context)
+        moe.shizuku.manager.ShizukuSettings.getPreferences().edit().clear().commit()
+
+        assertFalse(moe.shizuku.manager.ShizukuSettings.isAdbTcpModeEnabled())
+        assertEquals(5555, moe.shizuku.manager.ShizukuSettings.getAdbTcpPort())
+
+        moe.shizuku.manager.ShizukuSettings.setAdbTcpModeEnabled(true)
+        assertTrue(moe.shizuku.manager.ShizukuSettings.isAdbTcpModeEnabled())
+
+        moe.shizuku.manager.ShizukuSettings.setAdbTcpPort(80)
+        assertEquals(1024, moe.shizuku.manager.ShizukuSettings.getAdbTcpPort())
+
+        moe.shizuku.manager.ShizukuSettings.setAdbTcpPort(99999)
+        assertEquals(65535, moe.shizuku.manager.ShizukuSettings.getAdbTcpPort())
+
+        moe.shizuku.manager.ShizukuSettings.setAdbTcpPort(5556)
+        assertEquals(5556, moe.shizuku.manager.ShizukuSettings.getAdbTcpPort())
+    }
+
+    @Test
+    fun `Helps links point to Nightzuku GitHub wiki and releases instead of shizuku rikka app`() {
+        val urls = listOf(
+            moe.shizuku.manager.Helps.ADB.get(),
+            moe.shizuku.manager.Helps.ADB_ANDROID11.get(),
+            moe.shizuku.manager.Helps.APPS.get(),
+            moe.shizuku.manager.Helps.HOME.get(),
+            moe.shizuku.manager.Helps.DOWNLOAD.get(),
+            moe.shizuku.manager.Helps.ADB_PERMISSION.get(),
+            moe.shizuku.manager.Helps.RISH.get()
+        )
+        for (url in urls) {
+            assertTrue("Expected Nightzuku GitHub URL but got: $url", url.startsWith("https://github.com/kerneldroid/Nightzuku/"))
+            assertFalse("Legacy shizuku.rikka.app URL found: $url", url.contains("shizuku.rikka.app"))
+        }
+    }
 }

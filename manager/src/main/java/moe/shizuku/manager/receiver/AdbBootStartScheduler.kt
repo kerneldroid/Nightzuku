@@ -268,6 +268,11 @@ class AdbBootStartJobService : JobService() {
                 try {
                     client.connect()
                     client.shellCommand(Starter.internalCommand, null)
+                    if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
+                        val targetPort = ShizukuSettings.getAdbTcpPort()
+                        runCatching { client.enableTcpIp(targetPort) }
+                            .onFailure { Log.w(AppConstants.TAG, "Auto-switch adbd to tcpip:$targetPort failed", it) }
+                    }
                 } finally {
                     cancelHandle.dispose()
                 }

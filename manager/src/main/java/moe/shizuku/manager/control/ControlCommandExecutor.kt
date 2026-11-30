@@ -88,6 +88,8 @@ object NightzukuControlRuntime : ControlRuntime {
         if (pauseNightDog && isNightDogEnabled()) {
             runCatching { NightDogClient.setEnabled(false) }
         }
+        val appCtx = runCatching { moe.shizuku.manager.application.applicationContext }.getOrNull()
+        moe.shizuku.manager.adb.AdbSettings.applyOnStopPolicy(appCtx)
         return runCatching {
             Shizuku.exit()
             true

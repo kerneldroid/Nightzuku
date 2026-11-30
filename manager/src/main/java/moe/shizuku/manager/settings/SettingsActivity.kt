@@ -239,6 +239,19 @@ class SettingsActivity : AppActivity() {
             var showBootMethodDialog by remember { mutableStateOf(false) }
             var showBootTimeoutDialog by remember { mutableStateOf(false) }
             var showBootRetriesDialog by remember { mutableStateOf(false) }
+            var adbTcpMode by remember {
+                mutableStateOf(ShizukuSettings.isAdbTcpModeEnabled())
+            }
+            var adbTcpPort by remember {
+                mutableIntStateOf(ShizukuSettings.getAdbTcpPort())
+            }
+            var disableWifiAdbAfterStart by remember {
+                mutableStateOf(ShizukuSettings.isDisableWifiAdbAfterStartEnabled())
+            }
+            var disableUsbAdbOnStop by remember {
+                mutableStateOf(ShizukuSettings.isDisableUsbAdbOnStopEnabled())
+            }
+            var showAdbTcpPortDialog by remember { mutableStateOf(false) }
             var serverRunning by remember { mutableStateOf(SecurityPolicyClient.isServerAvailable()) }
             var securityPolicy by remember {
                 mutableStateOf(SecurityPolicyClient.getSecurityPolicy() ?: SecurityPolicyState())
@@ -621,6 +634,56 @@ class SettingsActivity : AppActivity() {
                                                                 }
                                                             )
                                                         }
+                                                    }
+
+                                                    val adbOptionsCount = if (adbTcpMode) 4 else 3
+                                                    SettingsSection(stringResource(R.string.settings_adb_options_section)) {
+                                                        SettingsSwitchItem(
+                                                            index = 0,
+                                                            count = adbOptionsCount,
+                                                            icon = R.drawable.ic_wadb_24,
+                                                            title = stringResource(R.string.settings_adb_tcp_mode_title),
+                                                            summary = stringResource(R.string.settings_adb_tcp_mode_summary, adbTcpPort),
+                                                            checked = adbTcpMode,
+                                                            onCheckedChange = { enabled ->
+                                                                ShizukuSettings.setAdbTcpModeEnabled(enabled)
+                                                                adbTcpMode = enabled
+                                                            }
+                                                        )
+                                                        if (adbTcpMode) {
+                                                            SettingsItem(
+                                                                index = 1,
+                                                                count = adbOptionsCount,
+                                                                icon = R.drawable.ic_terminal_24,
+                                                                title = stringResource(R.string.settings_adb_tcp_port_title),
+                                                                summary = adbTcpPort.toString(),
+                                                                onClick = { showAdbTcpPortDialog = true }
+                                                            )
+                                                        }
+                                                        SettingsSwitchItem(
+                                                            index = if (adbTcpMode) 2 else 1,
+                                                            count = adbOptionsCount,
+                                                            icon = R.drawable.ic_wadb_24,
+                                                            title = stringResource(R.string.settings_adb_disable_wifi_after_start_title),
+                                                            summary = stringResource(R.string.settings_adb_disable_wifi_after_start_summary),
+                                                            checked = disableWifiAdbAfterStart,
+                                                            onCheckedChange = { enabled ->
+                                                                ShizukuSettings.setDisableWifiAdbAfterStartEnabled(enabled)
+                                                                disableWifiAdbAfterStart = enabled
+                                                            }
+                                                        )
+                                                        SettingsSwitchItem(
+                                                            index = if (adbTcpMode) 3 else 2,
+                                                            count = adbOptionsCount,
+                                                            icon = R.drawable.ic_adb_24dp,
+                                                            title = stringResource(R.string.settings_adb_disable_usb_on_stop_title),
+                                                            summary = stringResource(R.string.settings_adb_disable_usb_on_stop_summary),
+                                                            checked = disableUsbAdbOnStop,
+                                                            onCheckedChange = { enabled ->
+                                                                ShizukuSettings.setDisableUsbAdbOnStopEnabled(enabled)
+                                                                disableUsbAdbOnStop = enabled
+                                                            }
+                                                        )
                                                     }
                                                 }
                                             }
@@ -1196,6 +1259,50 @@ class SettingsActivity : AppActivity() {
                                 }
                             )
                         }
+                    }
+                }
+
+                if (showAdbTcpPortDialog) {
+                    ShizukuExpressiveTheme {
+                        var portInput by remember(adbTcpPort) { mutableStateOf(adbTcpPort.toString()) }
+                        val parsedPort = portInput.trim().toIntOrNull()
+                        val validPort = parsedPort != null &&
+                            parsedPort in ShizukuSettings.MIN_ADB_TCP_PORT..ShizukuSettings.MAX_ADB_TCP_PORT
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { showAdbTcpPortDialog = false },
+                            title = { Text(stringResource(R.string.settings_adb_tcp_port_title)) },
+                            text = {
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = portInput,
+                                    onValueChange = { value ->
+                                        portInput = value.filter { it.isDigit() }.take(5)
+                                    },
+                                    label = { Text(stringResource(R.string.settings_adb_tcp_port_hint)) },
+                                    singleLine = true,
+                                    isError = portInput.isNotEmpty() && !validPort
+                                )
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(
+                                    enabled = validPort,
+                                    onClick = {
+                                        val chosen = parsedPort ?: ShizukuSettings.DEFAULT_ADB_TCP_PORT
+                                        ShizukuSettings.setAdbTcpPort(chosen)
+                                        adbTcpPort = ShizukuSettings.getAdbTcpPort()
+                                        showAdbTcpPortDialog = false
+                                    }
+                                ) {
+                                    Text(stringResource(android.R.string.ok))
+                                }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(
+                                    onClick = { showAdbTcpPortDialog = false }
+                                ) {
+                                    Text(stringResource(android.R.string.cancel))
+                                }
+                            }
+                        )
                     }
                 }
 

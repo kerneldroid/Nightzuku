@@ -182,10 +182,13 @@ abstract class HomeActivity : AppActivity() {
                         HomeStopDialog(
                             onDismiss = { showStopDialog = false },
                             onConfirm = {
-                                try {
-                                    Shizuku.exit()
-                                } catch (_: Throwable) {
-                                }
+                                Thread {
+                                    moe.shizuku.manager.adb.AdbSettings.applyOnStopPolicy(this@HomeActivity)
+                                    try {
+                                        Shizuku.exit()
+                                    } catch (_: Throwable) {
+                                    }
+                                }.start()
                             }
                         )
                     }

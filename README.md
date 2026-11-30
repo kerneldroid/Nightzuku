@@ -17,7 +17,7 @@ Nightzuku requires Android 7.1 or later. Startup options vary by device and Andr
 - **App access controls** include session-only grants, a global access pause, and configurable user and profile access.
 - **Client compatibility** covers the native Nightzuku Binder API and the legacy Shizuku interface. You can disable the legacy interface in **Security & Access**.
 - **Automation & Intents** provides a kernel-verified `ContentProvider` (`kerneldroid.nightzuku.control`) and replay-protected HMAC-SHA256 broadcast intents with scoped per-app keys. See [Automation and Intents](docs/automation-and-intents.md).
-- **Service diagnostics** include Debug Logs and [NightDog](docs/nightdog.md), an optional watchdog that helps recover a stalled server.
+- **Service diagnostics** include Debug Logs and [NightDog](docs/nightdog.md), an optional in-server watchdog that recovers stalled threads and system-service binders inside `shizuku_server`.
 
 ADB Modules and LPE Connectors have been removed from the current development branch.
 

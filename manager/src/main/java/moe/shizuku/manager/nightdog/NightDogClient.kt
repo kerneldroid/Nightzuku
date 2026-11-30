@@ -49,6 +49,9 @@ object NightDogClient {
         val ctx = resolveContext() ?: return@OnBinderReceivedListener
         scope.launch {
             runCatching { AdbSettings.preProvisionForAutostart(ctx) }
+            if (ShizukuSettings.isDisableWifiAdbAfterStartEnabled()) {
+                runCatching { AdbSettings.disableWirelessAdb(ctx) }
+            }
         }
     }
 

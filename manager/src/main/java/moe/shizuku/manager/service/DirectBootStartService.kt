@@ -415,6 +415,11 @@ class DirectBootStartService : Service() {
         AdbClient(host, port, key, requireTls = requireTls).use { client ->
             client.connect()
             client.shellCommand(Starter.internalCommand, null)
+            if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
+                val targetPort = ShizukuSettings.getAdbTcpPort()
+                runCatching { client.enableTcpIp(targetPort) }
+                    .onFailure { Log.w(TAG, "Auto-switch adbd to tcpip:$targetPort failed", it) }
+            }
         }
     }
 
