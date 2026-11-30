@@ -14,7 +14,7 @@
 
 ## Key findings for Shizuku and Nightzuku
 
-## Which change explains which symptom?
+### Symptom-to-change mapping
 
 | Symptom | Earliest sampled evidence | What the evidence supports |
 | --- | --- | --- |
@@ -69,8 +69,6 @@ The package, user, and permission checks come from `android/content/pm/IPackageM
 - `framework-res.apk` declares `ACCESS_LOCAL_NETWORK` as a dangerous permission in every sample. Android's documented enforcement for API 37-targeted apps provides a separate explanation for missing mDNS results and LAN socket failures. Nightzuku revision `5668e79` targets API 37, declares the permission, and checks it on the mDNS path. [Permission guidance](https://developer.android.com/privacy-and-security/local-network-permission) · [Nightzuku discovery code](https://github.com/kerneldroid/Nightzuku/blob/5668e79acc841c5446e3deaa1c57f2b65e67c5bf/manager/src/main/java/moe/shizuku/manager/adb/AdbMdns.kt)
 
 ## Android 17 release chronology and published changes
-
-## Release chronology
 
 Beta dates and device build IDs come from Google’s release notes. Dates on stable rows identify the source in parentheses. GSI build IDs come from archive names in `out/android17-gsi/catalog.tsv`. **Local** denotes a complete ZIP under `out/android17-gsi/images/`, **Partial** denotes an incomplete download, and **Catalog** denotes a recorded URL without a complete local copy. The build manifest lists direct URLs, published SHA-256 checksums, and Google’s numeric build IDs for the 16 audited images. [Build manifest](gsi-builds.tsv)
 

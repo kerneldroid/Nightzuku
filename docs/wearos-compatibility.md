@@ -1,22 +1,18 @@
-# Wear OS Compatibility Specification
+# Wear OS Compatibility
 
-Technical summary of Wear OS support in `:manager` and `:server`.
+`:manager` detects Wear OS at runtime via `EnvironmentUtils.isWatch(context)` (`UiModeManager.currentModeType`) and does not declare `android.hardware.type.watch` in the manifest.
 
-## Supported Platform Matrix
+## Supported versions
 
-| Wear OS Version | Android Base | API Level | Status |
+| Wear OS | Android | API | Status |
 | :--- | :--- | :--- | :--- |
-| Legacy Wear OS | Android 7.1–14 | API 25–34 | Backward-compatible via `Android17Compat` dynamic dispatch |
-| Wear OS 5.1 | Android 15 | API 35 | Supported |
-| Wear OS 6 / 6.1 | Android 16 | API 36 / 36.1 | Supported |
-| Wear OS 7 | Android 17 | API 37 | Supported (emulator-verified) |
+| Legacy | 7.1 – 14 | 25 – 34 | Supported via `Android17Compat` dynamic dispatch |
+| Wear OS 5.1 | 15 | 35 | Supported |
+| Wear OS 6 / 6.1 | 16 | 36 / 36.1 | Supported |
+| Wear OS 7 | 17 | 37 | Supported (emulator-verified) |
 
-## Implementation Details
+## UI and theming
 
-| Area | Implementation |
-| :--- | :--- |
-| **Form-factor detection** | Runtime-only via `EnvironmentUtils.isWatch(context)` (`UiModeManager.currentModeType`); no `android.hardware.type.watch` manifest declaration |
-| **UI framework** | Native `androidx.wear.compose:compose-material3` (`WearShizukuTheme`, `TransformingLazyColumn`, `SurfaceTransformation`, `WearAlertDialog`) routed via `EnvironmentUtils.isWatch(context)` |
-| **Screens** | `WearHomeScreen.kt`, `WearApplicationManagementScreen.kt`, `WearSettingsScreen.kt`, `WearStarterScreen.kt`, `LabFeaturesActivity.kt` (Wear branch) |
-| **Theming** | Dynamic color (`WearDynamicColorScheme`) on API 31+ with optional true-black (`#000000`) OLED background |
-| **ADB Modules & WebView** | Intentionally excluded on Wear OS; module management and WebView hosting remain phone-only |
+- **Framework:** `androidx.wear.compose:compose-material3` (`WearShizukuTheme`, `TransformingLazyColumn`, `WearAlertDialog`).
+- **Screens:** `WearHomeScreen.kt`, `WearApplicationManagementScreen.kt`, `WearSettingsScreen.kt`, `WearStarterScreen.kt`, and the watch branch of `LabFeaturesActivity.kt`.
+- **Theming:** Dynamic color (`WearDynamicColorScheme`) on API 31+ with optional true-black (`#000000`) OLED background.

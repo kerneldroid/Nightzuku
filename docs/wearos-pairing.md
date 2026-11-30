@@ -1,19 +1,19 @@
-# Wear OS Wireless ADB Pairing Guide
+# Wear OS Wireless ADB Pairing
 
-Procedure for pairing and starting `shizuku_server` on Wear OS 5+ devices.
+Steps to pair and start `shizuku_server` on Wear OS 5 and later.
 
-## Pairing Procedure
+## Steps
 
-1. Enable Developer Options: **Settings -> System -> About -> Software Info**, tap **Software Version** 7 times.
-2. Enable **ADB debugging** and **Wireless debugging** under **Settings -> Developer Options**.
-3. Open **Wireless debugging -> Pair new device**. Keep the screen awake and the pairing code visible.
-4. Open Nightzuku, select **Pairing**, and enter the displayed port and 6-digit pairing code.
-5. Return to the main **Wireless debugging** screen, note the active connection port, and select **Start** in Nightzuku.
+1. Enable **Developer options**: open **Settings → System → About → Software Info** and tap **Software Version** 7 times.
+2. Under **Settings → Developer options**, enable **ADB debugging** and **Wireless debugging**.
+3. Open **Wireless debugging → Pair new device** and keep the pairing code visible on screen.
+4. Open Nightzuku, select **Pairing**, and enter the displayed pairing port and 6-digit code.
+5. Return to **Wireless debugging**, note the active connection port, and select **Start** in Nightzuku.
 
 ## Troubleshooting
 
-| Symptom | Likely Cause | Resolution |
+| Symptom | Cause | Fix |
 | :--- | :--- | :--- |
-| TLS / SSL handshake error | Stale ADB RSA key authorization | **Developer options -> Revoke USB debugging authorizations**, reboot watch, and pair again |
-| Service fails to initialize in background | OS battery optimization / app standby freeze | Set Nightzuku battery usage to **Unrestricted** |
-| Connection timed out | Watch disconnected from Wi-Fi or wrong port | Verify active Wi-Fi connection and confirm the current Wireless debugging port (not the pairing port) |
+| TLS / SSL handshake error | Stale ADB RSA key | **Developer options → Revoke USB debugging authorizations**, reboot, and pair again |
+| Service stops in background | Battery optimization / standby | Set Nightzuku battery usage to **Unrestricted** |
+| Connection timed out | Wi-Fi disconnected or wrong port | Confirm Wi-Fi is active and use the main Wireless debugging port (not the pairing port) |

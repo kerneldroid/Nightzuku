@@ -1,31 +1,21 @@
-# Android TV Architecture
+# Android TV Support
 
-Technical specification of the Android TV UI in `:manager`.
+When `EnvironmentUtils.isTV(context)` is true, `:manager` routes Activities to dedicated `androidx.tv.material3` (`TvShizukuTheme`) screens instead of scaling phone layouts.
 
-## UI Stack & Form-Factor Routing
+## Screen routing
 
-`EnvironmentUtils.isTV(context)` routes Activities to dedicated TV composables built on `androidx.tv.material3` (`TvShizukuTheme`) rather than scaling phone layouts.
-
-| Component | Phone Implementation | Android TV Implementation |
+| Screen | Phone | Android TV |
 | :--- | :--- | :--- |
-| Home screen | `PhoneHomeScreen` (`HomeCards.kt`) | `TVHomeScreen` (`TVHomeScreen.kt`) |
+| Home | `PhoneHomeScreen` (`HomeCards.kt`) | `TVHomeScreen.kt` |
 | Authorized apps | `ApplicationManagementActivity` | `TvApplicationManagementScreen.kt` |
-| Settings | `SettingsActivity` (segmented categories) | `TvSettingsScreen.kt` (two-pane D-pad layout) |
+| Settings | `SettingsActivity` (grouped categories) | `TvSettingsScreen.kt` (two-pane D-pad layout) |
 | Lab Features | `LabFeaturesActivity` | `TvLabMenuScreen.kt` |
 | ADB Pairing & Starter | `PairingGuideScreen`, `StarterActivity` | `TvAdbPairingTutorialScreen.kt`, `TvStarterScreen.kt` |
-| Shell Tutorial | `ShellGuideScreen.kt` | `TvShellTutorialScreen.kt` |
-| ADB Modules & Catalog | `ModulesActivity`, `CatalogScreen` | Excluded (phone-only) |
+| Shell guide | `ShellGuideScreen.kt` | `TvShellTutorialScreen.kt` |
 
-## Theming & Interaction
+## Behavior and theming
 
-| Feature | Specification |
-| :--- | :--- |
-| **Dynamic Color (Monet)** | Enabled on Android 12+ (API 31+) via `dynamicDarkColorScheme` / `dynamicLightColorScheme`, toggleable in Settings |
-| **Black Night Theme** | Pure black (`#000000`) background surface override for OLED / dark-room viewing |
-| **D-pad Navigation** | Explicit focus traversal across `TvSurface` controls with container highlight states and standard Back-key routing |
-| **Dialogs** | Center-aligned `AlertDialog` themed with `TvMaterialTheme` and D-pad scrollable content |
-
-## Package Identity & Verification
-
-- Package ID: `kerneldroid.nightzuku`
-- Emulator verification target: Android TV 16 (`screenshots/tv/`).
+- **Navigation:** Explicit D-pad focus traversal across `TvSurface` controls with standard Back-key handling and `TvDialog` overlays.
+- **Dynamic color:** Supported on Android 12+ (API 31+), toggleable in Settings.
+- **Black night theme:** Pure black (`#000000`) surface override for dark-room / OLED displays.
+- **Verification target:** Package `kerneldroid.nightzuku` on Android TV 16 (`screenshots/tv/`).
