@@ -59,3 +59,4 @@ Licensed under the [Apache License 2.0](LICENSE). Launcher artwork may only be u
 - **Razgame** — app list fix. [Fork](https://github.com/Razgame/Shizuku) · [Nightzuku commit](https://github.com/kerneldroid/Nightzuku/commit/6ea7e74984f860398760f5111a15083ea004c842)
 - **Porter (d4rken-org)** — ideas for signature verification, config ownership, safer permission prompts, and wireless ADB discovery. [Porter](https://github.com/d4rken-org/porter)
 - **Dimzuku and BombPerry’s Shizuku fork** — ideas for wireless ADB startup before unlock, loopback scanning, and port history. [Dimzuku](https://github.com/Dimlos-jp/Dimzuku) · [BombPerry’s fork](https://github.com/BombPerry/Shizuku)
+- **thedjchi** — feature ideas adopted in Nightzuku. [GitHub](https://github.com/thedjchi)
