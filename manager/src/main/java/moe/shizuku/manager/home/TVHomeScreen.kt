@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalTvMaterial3Api::class)
+@file:OptIn(ExperimentalTvMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package moe.shizuku.manager.home
 
@@ -7,6 +7,8 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -124,7 +127,10 @@ internal fun TVHomeScreen(
         if (targetItemIndex != null) {
             lazyListState.scrollToItem(targetItemIndex)
             withFrameNanos { }
-            if (runCatching { initialFocusRequester.requestFocus() }.isFailure) {
+            val focused = runCatching {
+                initialFocusRequester.requestFocus(focusDirection = FocusDirection.Enter)
+            }.getOrDefault(false)
+            if (!focused) {
                 runCatching { refreshFocusRequester.requestFocus() }
             }
         } else {
@@ -245,7 +251,6 @@ internal fun TVHomeScreen(
                 if (canUseWirelessAdb) {
                     item {
                         TvWirelessAdbCard(
-                            localNetworkPermissionState = localNetworkPermissionState,
                             onStartWirelessAdb = onStartWirelessAdb,
                             onPairWirelessAdb = onPairWirelessAdb,
                             onOpenWirelessGuide = onOpenWirelessGuide,
@@ -356,7 +361,6 @@ private fun TvRootCard(
 
 @Composable
 private fun TvWirelessAdbCard(
-    localNetworkPermissionState: LocalNetworkPermissionState,
     onStartWirelessAdb: () -> Unit,
     onPairWirelessAdb: () -> Unit,
     onOpenWirelessGuide: () -> Unit,
@@ -372,9 +376,10 @@ private fun TvWirelessAdbCard(
         title = htmlToPlainText(stringResource(R.string.home_wireless_adb_title)),
         body = body
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TvActionButton(
                 onClick = onStartWirelessAdb,
@@ -405,9 +410,10 @@ private fun TvAdbCommandCard(
         title = htmlToPlainText(stringResource(R.string.home_adb_title)),
         body = htmlToPlainText(stringResource(R.string.home_adb_description, Helps.ADB.get()))
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TvActionButton(
                 onClick = onShowAdbCommand,

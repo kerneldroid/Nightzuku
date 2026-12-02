@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
@@ -618,64 +619,91 @@ fun SettingsItem(
     onClick: (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
     compact: Boolean = false,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    headerAction: @Composable (() -> Unit)? = null
 ) {
-    SegmentedListItem(
-        onClick = { if (enabled) onClick?.invoke() },
-        enabled = enabled,
-        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
-        colors = ListItemDefaults.segmentedColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        ),
-        modifier = modifier,
-        contentPadding = PaddingValues(
-            horizontal = 16.dp,
-            vertical = if (compact) 8.dp else 12.dp
-        ),
-        leadingContent = if (icon != null) {
-            {
+    val shapes = ListItemDefaults.segmentedShapes(index = index, count = count)
+    val colors = ListItemDefaults.segmentedColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    )
+    val padding = PaddingValues(horizontal = 16.dp, vertical = if (compact) 8.dp else 12.dp)
+    val leadingContent: (@Composable () -> Unit)? = if (icon != null) {
+        { ShizukuIcon(icon = icon, modifier = Modifier.size(24.dp)) }
+    } else {
+        null
+    }
+    val supportingContent: (@Composable () -> Unit)? = if (!summary.isNullOrBlank()) {
+        { Text(text = summary, style = MaterialTheme.typography.bodyMedium) }
+    } else {
+        null
+    }
+    val hasChevron = showChevron && onClick != null
+    val trailingContent: (@Composable () -> Unit)? = if (trailing != null || hasChevron) {
+        {
+            trailing?.invoke()
+            if (hasChevron) {
+                if (trailing != null) Spacer(Modifier.width(8.dp))
                 ShizukuIcon(
-                    icon = icon,
+                    imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(24.dp)
                 )
             }
-        } else {
-            null
-        },
-        supportingContent = if (summary.isNullOrBlank()) {
-            null
-        } else {
-            {
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        trailingContent = if (trailing != null || showChevron) {
-            {
-                trailing?.invoke()
-                if (showChevron) {
-                    Spacer(Modifier.width(8.dp))
-                    ShizukuIcon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-        } else {
-            null
         }
-    ) {
+    } else {
+        null
+    }
+    val titleContent: @Composable (Modifier) -> Unit = { titleModifier ->
         Text(
             text = title,
+            modifier = titleModifier,
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Medium
+        )
+    }
+    val content: @Composable () -> Unit = {
+        if (headerAction == null) {
+            titleContent(Modifier)
+        } else {
+            // Keep the action in the headline so the supporting text can use the full column.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                titleContent(Modifier.weight(1f).align(Alignment.CenterVertically))
+                Box(Modifier.widthIn(max = 144.dp)) { headerAction() }
+            }
+        }
+    }
+    val alignment = if (headerAction != null) Alignment.Top else ListItemDefaults.verticalAlignment()
+
+    if (onClick == null) {
+        SegmentedListItem(
+            shapes = shapes,
+            modifier = modifier,
+            enabled = enabled,
+            colors = colors,
+            contentPadding = padding,
+            verticalAlignment = alignment,
+            leadingContent = leadingContent,
+            supportingContent = supportingContent,
+            trailingContent = trailingContent,
+            content = content
+        )
+    } else {
+        SegmentedListItem(
+            onClick = onClick,
+            shapes = shapes,
+            modifier = modifier,
+            enabled = enabled,
+            colors = colors,
+            contentPadding = padding,
+            verticalAlignment = alignment,
+            leadingContent = leadingContent,
+            supportingContent = supportingContent,
+            trailingContent = trailingContent,
+            content = content
         )
     }
 }
@@ -756,17 +784,13 @@ fun SettingsMasterSwitchCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    fontWeight = FontWeight.SemiBold
                 )
                 if (!summary.isNullOrBlank()) {
                     Text(
                         text = summary,
                         style = MaterialTheme.typography.bodySmall,
-                        color = contentColor.copy(alpha = 0.8f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        color = contentColor.copy(alpha = 0.8f)
                     )
                 }
             }

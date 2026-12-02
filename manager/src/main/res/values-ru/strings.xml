@@ -32,8 +32,6 @@
     <string name="home_wireless_adb_view_guide_button">Пошаговое руководство</string>
     <string name="home_local_network_title">Доступ к локальной сети</string>
     <string name="home_local_network_description">Беспроводная отладка требует %1$s на этой версии Android.</string>
-    <string name="home_local_network_granted">%1$s предоставлен.</string>
-    <string name="home_local_network_missing">%1$s не предоставлен.</string>
     <string name="home_local_network_grant">Предоставить доступ</string>
     <string name="home_local_network_permission_denied">Для беспроводной отладки необходим доступ к локальной сети.</string>
 

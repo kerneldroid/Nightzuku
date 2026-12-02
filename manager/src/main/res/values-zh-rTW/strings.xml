@@ -53,8 +53,6 @@
     <string name="home_wireless_adb_view_guide_button">分步指南</string>
     <string name="home_local_network_title">本地網路訪問權限</string>
     <string name="home_local_network_description">在此 Android 版本上，無線偵錯需要 %1$s。</string>
-    <string name="home_local_network_granted">已授予 %1$s。</string>
-    <string name="home_local_network_missing">未授予 %1$s。</string>
     <string name="home_local_network_grant">授予權限</string>
     <string name="home_local_network_permission_denied">無線偵錯需要本地網路訪問權限。</string>
     <string name="dialog_adb_discovery">正在搜尋無線偵錯服務</string>

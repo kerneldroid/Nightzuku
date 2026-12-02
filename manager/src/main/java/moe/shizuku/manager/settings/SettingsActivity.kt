@@ -186,9 +186,9 @@ private fun SettingsCategoryRow(
                     .padding(10.dp)
             )
         },
-        supportingContent = { Text(subtitle, maxLines = 1) }
+        supportingContent = { Text(subtitle) }
     ) {
-        Text(title, maxLines = 1)
+        Text(title)
     }
 }
 

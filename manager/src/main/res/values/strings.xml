@@ -37,8 +37,6 @@
     <string name="home_wireless_adb_view_guide_button">Step-by-step guide</string>
     <string name="home_local_network_title">Local network access</string>
     <string name="home_local_network_description">Wireless debugging needs %1$s on this Android version.</string>
-    <string name="home_local_network_granted">%1$s is granted.</string>
-    <string name="home_local_network_missing">%1$s is not granted.</string>
     <string name="home_local_network_grant">Grant access</string>
     <string name="home_local_network_permission_denied">Local network access is required for Wireless debugging.</string>
 

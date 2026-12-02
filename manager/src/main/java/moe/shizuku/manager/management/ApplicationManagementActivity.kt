@@ -816,12 +816,13 @@ private fun DeepAppControlScreen(
         }
     }
 
-    fun runPrivilegedAction(block: () -> Unit) {
+    fun runPrivilegedAction(onSuccess: () -> Unit = {}, block: () -> Unit) {
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { block() }
                 refreshTick++
                 onStateMutated()
+                onSuccess()
             } catch (_: SecurityException) {
                 val serverUid = withContext(Dispatchers.IO) {
                     runCatching { Shizuku.getUid() }.getOrNull()
@@ -1172,27 +1173,18 @@ private fun DeepAppControlScreen(
                     title = stringResource(R.string.app_control_force_stop),
                     summary = stringResource(R.string.app_control_force_stop_summary, row.uid),
                     showChevron = false,
-                    onClick = {
-                        runPrivilegedAction {
-                            AuthorizationManager.forceStopApp(row.packageName, row.uid)
-                        }
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.app_control_force_stopped_toast, row.title),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    trailing = {
+                    headerAction = {
                         Button(
                             onClick = {
-                                runPrivilegedAction {
+                                runPrivilegedAction(onSuccess = {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.app_control_force_stopped_toast, row.title),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }) {
                                     AuthorizationManager.forceStopApp(row.packageName, row.uid)
                                 }
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.app_control_force_stopped_toast, row.title),
-                                    Toast.LENGTH_SHORT
-                                ).show()
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.error,
@@ -1200,7 +1192,11 @@ private fun DeepAppControlScreen(
                             ),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Rounded.StopCircle, null, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Rounded.StopCircle,
+                                contentDescription = stringResource(R.string.app_control_force_stop),
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
                     }
                 )
@@ -1230,16 +1226,7 @@ private fun DeepAppControlScreen(
                         title = stringResource(R.string.app_control_signer_sha256),
                         summary = snapshot.signerSha256,
                         showChevron = false,
-                        onClick = {
-                            context.getSystemService(ClipboardManager::class.java)
-                                ?.setPrimaryClip(ClipData.newPlainText("SHA-256", snapshot.signerSha256))
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.toast_copied_to_clipboard, snapshot.signerSha256),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        },
-                        trailing = {
+                        headerAction = {
                             IconButton(
                                 onClick = {
                                     context.getSystemService(ClipboardManager::class.java)
@@ -1251,7 +1238,11 @@ private fun DeepAppControlScreen(
                                     ).show()
                                 }
                             ) {
-                                Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Rounded.ContentCopy,
+                                    contentDescription = stringResource(android.R.string.copy),
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     )

@@ -32,8 +32,6 @@
     <string name="home_wireless_adb_view_guide_button">Покрокова інструкція</string>
     <string name="home_local_network_title">Доступ до локальної мережі</string>
     <string name="home_local_network_description">Для бездротового налагодження на цій версії Android потрібен %1$s.</string>
-    <string name="home_local_network_granted">%1$s надано.</string>
-    <string name="home_local_network_missing">%1$s не надано.</string>
     <string name="home_local_network_grant">Надати доступ</string>
     <string name="home_local_network_permission_denied">Для бездротового налагодження потрібен доступ до локальної мережі.</string>
 
