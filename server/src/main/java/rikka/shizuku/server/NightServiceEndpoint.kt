@@ -8,9 +8,11 @@ import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Parcelable
 import android.os.RemoteException
+import android.os.SystemClock
 import android.os.SystemProperties
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ArrayBlockingQueue
@@ -46,8 +48,8 @@ private fun Process.waitForCompat(timeoutMs: Long): Boolean {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         return waitFor(timeoutMs, TimeUnit.MILLISECONDS)
     }
-    val deadline = System.currentTimeMillis() + timeoutMs
-    while (System.currentTimeMillis() < deadline) {
+    val deadline = SystemClock.elapsedRealtime() + timeoutMs
+    while (SystemClock.elapsedRealtime() < deadline) {
         try {
             exitValue()
             return true
@@ -456,13 +458,8 @@ class NightServiceEndpoint(
             NightProtocol.TRANSACTION_NEW_PROCESS_FD -> {
                 data.enforceInterface(NightProtocol.DESCRIPTOR)
                 val replyParcel = reply ?: return true
-                val pfd = ParcelFileDescriptor.CREATOR.createFromParcel(data)
-                val decoded = try {
-                    LargeExecCodec.decodeFromParcelFileDescriptor(pfd)
-                } catch (t: Throwable) {
-                    runCatching { pfd.close() }
-                    throw t
-                }
+                service.enforceShellExecution("newProcess", Binder.getCallingUid(), Binder.getCallingPid())
+                val decoded = decodeCommandPipe(ParcelFileDescriptor.CREATOR.createFromParcel(data))
                 replyNewProcess(decoded.cmd, decoded.env, decoded.dir, replyParcel)
                 return true
             }
@@ -883,28 +880,27 @@ class NightServiceEndpoint(
         }
     }
 
+    private fun decodeCommandPipe(pfd: ParcelFileDescriptor): LargeExecCodec.DecodedExecRequest = try {
+        CommandPipe.decode(pfd)
+    } catch (e: IOException) {
+        throw IllegalArgumentException(e.message ?: "Invalid command payload", e)
+    }
+
     private fun handleExecFastFd(data: Parcel, reply: Parcel) {
         val callingUid = Binder.getCallingUid()
         val callingPid = Binder.getCallingPid()
-        service.enforceCallingPermission("execFast")
-        TransactGuard.enforceCapability(
-            service.configManager,
-            callingUid,
-            service.checkCallerManagerPermission("execFast", callingUid, callingPid),
-            NightProtocol.CAP_SHELL_EXEC,
-            "execFast",
-            service.isTemporaryGrantActive(callingUid)
-        )
+        service.enforceShellExecution("execFast", callingUid, callingPid)
 
         val pfd = ParcelFileDescriptor.CREATOR.createFromParcel(data)
         val timeoutMs: Long
         val decoded = try {
             timeoutMs = data.readLong().coerceIn(100L, 300_000L)
-            LargeExecCodec.decodeFromParcelFileDescriptor(pfd)
+            decodeCommandPipe(pfd)
         } catch (t: Throwable) {
             runCatching { pfd.close() }
             throw t
         }
+        service.enforceShellExecution("execFast", callingUid, callingPid)
         val out = executeCommandBounded(decoded.cmd, decoded.env, decoded.dir, timeoutMs)
 
         reply.writeNoException()
@@ -931,15 +927,7 @@ class NightServiceEndpoint(
         }
 
         try {
-            service.enforceCallingPermission("execAsync", callingUid, callingPid)
-            TransactGuard.enforceCapability(
-                service.configManager,
-                callingUid,
-                service.checkCallerManagerPermission("execAsync", callingUid, callingPid),
-                NightProtocol.CAP_SHELL_EXEC,
-                "execAsync",
-                service.isTemporaryGrantActive(callingUid)
-            )
+            service.enforceShellExecution("execAsync", callingUid, callingPid)
         } catch (t: Throwable) {
             runCatching { pfd.close() }
             val errBytes = (t.message ?: "execAsync rejected").toByteArray(StandardCharsets.UTF_8)
@@ -965,7 +953,14 @@ class NightServiceEndpoint(
 
             override fun run() {
                 try {
-                    val decoded = LargeExecCodec.decodeFromParcelFileDescriptor(pfd)
+                    if (handle.cancelled.get()) {
+                        runCatching { pfd.close() }
+                        return
+                    }
+                    service.enforceShellExecution("execAsync", callingUid, callingPid)
+                    val decoded = decodeCommandPipe(pfd)
+                    if (handle.cancelled.get()) return
+                    service.enforceShellExecution("execAsync", callingUid, callingPid)
                     val out = executeCommandBounded(decoded.cmd, decoded.env, decoded.dir, timeoutMs, handle)
                     if (!handle.clientDied.get() && handle.notified.compareAndSet(false, true)) {
                         val exitCode = if (handle.cancelled.get() && out.exitCode == 0) 137 else out.exitCode
@@ -999,15 +994,7 @@ class NightServiceEndpoint(
     private fun handleExecFast(data: Parcel, reply: Parcel) {
         val callingUid = Binder.getCallingUid()
         val callingPid = Binder.getCallingPid()
-        service.enforceCallingPermission("execFast")
-        TransactGuard.enforceCapability(
-            service.configManager,
-            callingUid,
-            service.checkCallerManagerPermission("execFast", callingUid, callingPid),
-            NightProtocol.CAP_SHELL_EXEC,
-            "execFast",
-            service.isTemporaryGrantActive(callingUid)
-        )
+        service.enforceShellExecution("execFast", callingUid, callingPid)
 
         val cmd = data.createStringArray()
         if (cmd.isNullOrEmpty()) {
@@ -1063,15 +1050,7 @@ class NightServiceEndpoint(
         val callingPid = resolveOnewayCallingPid(reportedPid, callingUid)
 
         try {
-            service.enforceCallingPermission("execAsync", callingUid, callingPid)
-            TransactGuard.enforceCapability(
-                service.configManager,
-                callingUid,
-                service.checkCallerManagerPermission("execAsync", callingUid, callingPid),
-                NightProtocol.CAP_SHELL_EXEC,
-                "execAsync",
-                service.isTemporaryGrantActive(callingUid)
-            )
+            service.enforceShellExecution("execAsync", callingUid, callingPid)
             if (cmd.isNullOrEmpty()) {
                 throw IllegalArgumentException("Command array must not be empty")
             }
@@ -1092,6 +1071,8 @@ class NightServiceEndpoint(
         try {
             execDispatchPool.execute {
                 try {
+                    if (handle.cancelled.get()) return@execute
+                    service.enforceShellExecution("execAsync", callingUid, callingPid)
                     val out = executeCommandBounded(cmd, env, dir, timeoutMs, handle)
                     if (!handle.clientDied.get() && handle.notified.compareAndSet(false, true)) {
                         val exitCode = if (handle.cancelled.get() && out.exitCode == 0) 137 else out.exitCode

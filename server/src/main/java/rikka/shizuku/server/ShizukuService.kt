@@ -166,18 +166,20 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         return isTemporaryGrantActive(uid) || super.isOneTimeGrantedForCaller(uid, pid)
     }
 
-    override fun newProcess(cmd: Array<String>, env: Array<String>?, dir: String?): IRemoteProcess {
-        val callingUid = Binder.getCallingUid()
-        val callingPid = Binder.getCallingPid()
-        enforceCallingPermission("newProcess")
+    internal fun enforceShellExecution(operation: String, callingUid: Int, callingPid: Int) {
+        enforceCallingPermission(operation, callingUid, callingPid)
         TransactGuard.enforceCapability(
             configManager,
             callingUid,
-            checkCallerManagerPermission("newProcess", callingUid, callingPid),
+            checkCallerManagerPermission(operation, callingUid, callingPid),
             NightProtocol.CAP_SHELL_EXEC,
-            "newProcess",
+            operation,
             isTemporaryGrantActive(callingUid)
         )
+    }
+
+    override fun newProcess(cmd: Array<String>, env: Array<String>?, dir: String?): IRemoteProcess {
+        enforceShellExecution("newProcess", Binder.getCallingUid(), Binder.getCallingPid())
         val prepared = LargeCommandTransport.prepare(cmd, env, resolveManagerApkPathNoThrow())
         return try {
             super.newProcess(prepared.cmd, prepared.env, dir)
@@ -568,12 +570,15 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         return verifyManagerSignature()
     }
 
-    private fun checkCallingPermission(): Int {
+    private fun checkCallingPermission(
+        callingUid: Int = Binder.getCallingUid(),
+        callingPid: Int = Binder.getCallingPid()
+    ): Int {
         return try {
             ActivityManagerApis.checkPermission(
                 ServerConstants.PERMISSION,
-                Binder.getCallingPid(),
-                Binder.getCallingUid()
+                callingPid,
+                callingUid
             )
         } catch (tr: Throwable) {
             Service.LOGGER.w(tr, "checkCallingPermission")
@@ -601,7 +606,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
             return true
         }
         if (clientRecord == null &&
-            checkCallingPermission() == PackageManager.PERMISSION_GRANTED &&
+            checkCallingPermission(callingUid, callingPid) == PackageManager.PERMISSION_GRANTED &&
             configManager.find(callingUid)?.isAllowed() == true
         ) {
             val packages = PackageManagerApis.getPackagesForUidNoThrow(callingUid)
