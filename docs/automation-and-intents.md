@@ -20,6 +20,8 @@ Nightzuku provides two control transports:
 
 ## Security model
 
+Package-bound grants require the installed app's signing certificate. If an existing grant has no certificate pin, create it again with the app installed.
+
 | Control | Behavior |
 | :--- | :--- |
 | Key storage | Per-client 256-bit secrets are encrypted at rest with Android Keystore AES-256-GCM and paired with SHA-256 verifiers. Raw secrets are shown once at creation/rotation. |

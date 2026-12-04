@@ -46,9 +46,11 @@ jobs:
         with:
           workspaces: rust
 
-      - name: Run Rust Native Unit Tests (starter & adb-pairing)
+      - name: Run Rust native and LAN starter unit tests
         if: ${{ (inputs.suite || 'all') == 'all' || inputs.suite == 'rust' }}
-        run: cargo test --manifest-path rust/Cargo.toml -p starter -p adb_pairing --locked
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --workspace --locked
+          cargo test --manifest-path tools/nightzuku-lan-starter/Cargo.toml
 
       - name: Install cargo-ndk
         if: ${{ (inputs.suite || 'all') == 'all' || inputs.suite == 'jvm' }}
