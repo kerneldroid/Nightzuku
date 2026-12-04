@@ -6,7 +6,6 @@ use crate::misc::{errno, errno_set};
 
 pub type GetconFn = unsafe extern "C" fn(*mut *mut c_char) -> c_int;
 pub type SetconFn = unsafe extern "C" fn(*const c_char) -> c_int;
-pub type SetfileconFn = unsafe extern "C" fn(*const c_char, *const c_char) -> c_int;
 pub type CheckAccessFn = unsafe extern "C" fn(
     *const c_char,
     *const c_char,
@@ -81,23 +80,6 @@ unsafe extern "C" fn default_setcon(context: *const c_char) -> c_int {
     (written != len as isize) as c_int
 }
 
-unsafe extern "C" fn default_setfilecon(path: *const c_char, context: *const c_char) -> c_int {
-    let rc = unsafe {
-        libc::syscall(
-            libc::SYS_setxattr,
-            path,
-            c"security.selinux".as_ptr(),
-            context,
-            CStr::from_ptr(context).to_bytes_with_nul().len(),
-            0,
-        )
-    };
-    if rc != 0 {
-        return -1;
-    }
-    0
-}
-
 unsafe extern "C" fn default_selinux_check_access(
     _scon: *const c_char,
     _tcon: *const c_char,
@@ -118,7 +100,6 @@ unsafe extern "C" fn default_freecon(context: *mut c_char) {
 struct Table {
     getcon: GetconFn,
     setcon: SetconFn,
-    setfilecon: SetfileconFn,
     selinux_check_access: CheckAccessFn,
     freecon: FreeconFn,
 }
@@ -126,7 +107,6 @@ struct Table {
 const DEFAULTS: Table = Table {
     getcon: default_getcon,
     setcon: default_setcon,
-    setfilecon: default_setfilecon,
     selinux_check_access: default_selinux_check_access,
     freecon: default_freecon,
 };
@@ -165,10 +145,6 @@ pub fn init() {
     if !symbol.is_null() {
         table.setcon = unsafe { std::mem::transmute::<*mut c_void, SetconFn>(symbol) };
     }
-    let symbol = resolve(handle, c"setfilecon");
-    if !symbol.is_null() {
-        table.setfilecon = unsafe { std::mem::transmute::<*mut c_void, SetfileconFn>(symbol) };
-    }
     let symbol = resolve(handle, c"selinux_check_access");
     if !symbol.is_null() {
         table.selinux_check_access =
@@ -189,11 +165,6 @@ pub fn getcon(context: *mut *mut c_char) -> c_int {
 #[allow(dead_code)]
 pub fn setcon(context: *const c_char) -> c_int {
     unsafe { (table().setcon)(context) }
-}
-
-#[allow(dead_code)]
-pub fn setfilecon(path: *const c_char, context: *const c_char) -> c_int {
-    unsafe { (table().setfilecon)(path, context) }
 }
 
 pub fn selinux_check_access(

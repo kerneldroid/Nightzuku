@@ -1,13 +1,9 @@
 #[cfg(target_os = "android")]
 use std::ffi::{CString, c_char};
-#[cfg(not(target_os = "android"))]
-use std::ffi::CString;
 use std::ffi::c_int;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
-#[cfg(unix)]
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::io::AsRawFd;
 #[cfg(target_os = "android")]
 use std::ptr;
@@ -23,7 +19,6 @@ const ANDROID_LOG_INFO: c_int = 4;
 const ANDROID_LOG_WARN: c_int = 5;
 const ANDROID_LOG_ERROR: c_int = 6;
 
-const SMART_LOG_TMP_PATH: &str = "/data/local/tmp/nightzuku_smart.log";
 const SMART_LOG_SHELL_PATH: &str = "/data/user_de/0/com.android.shell/nightzuku_smart.log";
 const DEFAULT_MANAGER_PACKAGE: &str = "kerneldroid.nightzuku";
 
@@ -48,37 +43,9 @@ pub fn set_manager_user(user_id: i32) {
     MANAGER_USER.store(user_id, std::sync::atomic::Ordering::Relaxed);
 }
 
+#[cfg(target_os = "android")]
 fn manager_user() -> i32 {
     MANAGER_USER.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-fn ext_emulated_path() -> String {
-    format!(
-        "/storage/emulated/{}/Android/data/{}/cache/nightzuku_smart.log",
-        manager_user(),
-        manager_package()
-    )
-}
-
-fn app_de_cache_dir() -> String {
-    format!("/data/user_de/{}/{}/cache", manager_user(), manager_package())
-}
-
-fn app_de_cache_path() -> String {
-    format!("{}/nightzuku_smart.log", app_de_cache_dir())
-}
-
-fn app_ce_cache_dir() -> String {
-    let user = manager_user();
-    if user == 0 {
-        format!("/data/data/{}/cache", manager_package())
-    } else {
-        format!("/data/user/{}/{}/cache", user, manager_package())
-    }
-}
-
-fn app_ce_cache_path() -> String {
-    format!("{}/nightzuku_smart.log", app_ce_cache_dir())
 }
 
 const MAX_SMART_LOG_BYTES: u64 = 128 * 1024;
@@ -175,7 +142,9 @@ pub fn format_smart_snapshot(
     let release = crate::android::prop("ro.build.version.release").unwrap_or_else(|| "unknown".to_string());
     let codename = crate::android::prop("ro.build.version.codename").unwrap_or_else(|| "REL".to_string());
     let fingerprint = crate::android::prop("ro.build.fingerprint").unwrap_or_else(|| "unknown".to_string());
-    let sanitized_summary = summary.replace('\n', " ").trim().to_string();
+    let sanitized_summary = summary.chars().take(2_000).collect::<String>().replace('\n', " ");
+    let details = details.chars().take(16_000).collect::<String>();
+    let sanitized_summary = sanitized_summary.trim();
 
     format!(
         "===SMART_SNAPSHOT_BEGIN===\n\
@@ -193,72 +162,32 @@ pub fn format_smart_snapshot(
     )
 }
 
-fn append_to_spool_file(path: &str, payload: &[u8], mode: u32) -> Option<File> {
-    let mut opts = OpenOptions::new();
-    opts.create(true).read(true).write(true).append(true);
-    #[cfg(unix)]
-    opts.mode(mode);
+fn append_to_spool_file(path: &str, payload: &[u8]) -> Option<()> {
+    let mut file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .append(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+        .ok()?;
 
-    let mut file = opts.open(path).ok()?;
-
-    #[cfg(unix)]
-    unsafe {
-        let _ = libc::fchmod(file.as_raw_fd(), mode as libc::mode_t);
-    }
-
-    if let Ok(meta) = file.metadata()
-        && meta.len() > MAX_SMART_LOG_BYTES
+    let metadata = file.metadata().ok()?;
+    let uid = unsafe { libc::geteuid() };
+    if !metadata.is_file()
+        || metadata.nlink() != 1
+        || !matches!(metadata.uid(), 0 | 2000) && metadata.uid() != uid
     {
+        return None;
+    }
+    if unsafe { libc::fchmod(file.as_raw_fd(), 0o600) } != 0 {
+        return None;
+    }
+    if metadata.len().saturating_add(payload.len() as u64) > MAX_SMART_LOG_BYTES {
         rotate_spool_file(&mut file);
     }
-
-    let _ = file.write_all(payload);
-    let _ = file.flush();
-    Some(file)
-}
-
-/// Writes the snapshot into the Manager's internal DE/CE cache directory when running as root (`UID 0`)
-/// and copies both DAC ownership (`uid:gid`) and the `security.selinux` extended attribute (`app_data_file`)
-/// from the parent cache directory so `untrusted_app` can read it without SELinux denials even when
-/// `shizuku_server` is dead.
-#[cfg(unix)]
-fn append_to_app_internal_cache_as_root(dir_path: &str, file_path: &str, payload: &[u8]) {
-    let Ok(dir_c) = CString::new(dir_path) else {
-        return;
-    };
-    let Ok(file_c) = CString::new(file_path) else {
-        return;
-    };
-
-    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe { libc::stat(dir_c.as_ptr(), &mut st) } != 0 {
-        return;
-    }
-
-    let Some(file) = append_to_spool_file(file_path, payload, 0o600) else {
-        return;
-    };
-
-    unsafe {
-        let _ = libc::fchown(file.as_raw_fd(), st.st_uid, st.st_gid);
-        let _ = libc::fchmod(file.as_raw_fd(), 0o600);
-    }
-
-    // Copy SELinux context (`u:object_r:app_data_file:s0:c...`) from parent directory to the spool file
-    let mut xattr_buf = [0u8; 256];
-    let xattr_len = unsafe {
-        libc::syscall(
-            libc::SYS_getxattr,
-            dir_c.as_ptr(),
-            c"security.selinux".as_ptr(),
-            xattr_buf.as_mut_ptr().cast::< libc::c_void>(),
-            xattr_buf.len() - 1,
-        )
-    };
-    if xattr_len > 0 {
-        xattr_buf[xattr_len as usize] = 0;
-        let _ = crate::selinux::setfilecon(file_c.as_ptr(), xattr_buf.as_ptr().cast());
-    }
+    file.write_all(payload).ok()?;
+    file.flush().ok()
 }
 
 /// Pushes a Base64-encoded Smart Log snapshot directly into `ShizukuManagerProvider`
@@ -338,7 +267,7 @@ fn rotate_spool_file(file: &mut File) {
         return;
     }
     let mut tail = Vec::with_capacity(RETAIN_SMART_LOG_BYTES);
-    if file.read_to_end(&mut tail).is_err() {
+    if file.take(RETAIN_SMART_LOG_BYTES as u64).read_to_end(&mut tail).is_err() {
         return;
     }
     // Align to the start of a complete snapshot block if possible
@@ -361,32 +290,10 @@ pub fn record_smart_snapshot(category: &str, severity: &str, summary: &str, deta
     let bytes = payload.as_bytes();
     loge(&format!("[SmartLog][{category}] {summary}: {details}"));
 
-    // 1. Server-readable spool files (UID 0 / 2000)
-    let _ = append_to_spool_file(SMART_LOG_TMP_PATH, bytes, 0o644);
-    let _ = append_to_spool_file(SMART_LOG_SHELL_PATH, bytes, 0o644);
-
-    // 2. App-owned external cache spool (accessible to both shell/root and untrusted_app
-    // Manager). /sdcard is the same file as /storage/emulated/0; writing both duplicated entries.
-    let _ = append_to_spool_file(&ext_emulated_path(), bytes, 0o666);
-
-    // 3. When running as root (UID 0), also write directly into the Manager's internal DE/CE cache
-    //    with inherited UID/GID and `app_data_file` SELinux context
-    #[cfg(unix)]
-    if unsafe { libc::getuid() } == 0 {
-        append_to_app_internal_cache_as_root(
-            &app_de_cache_dir(),
-            &app_de_cache_path(),
-            bytes,
-        );
-        append_to_app_internal_cache_as_root(
-            &app_ce_cache_dir(),
-            &app_ce_cache_path(),
-            bytes,
-        );
+    if matches!(unsafe { libc::getuid() }, 0 | 2000) {
+        let _ = append_to_spool_file(SMART_LOG_SHELL_PATH, bytes);
+        push_snapshot_to_manager_provider(&payload);
     }
-
-    // 4. Push directly to `content://kerneldroid.nightzuku.shizuku` (`pushSmartLog`)
-    push_snapshot_to_manager_provider(&payload);
 }
 
 /// Installs a panic hook that persists a structured Smart Log snapshot if the starter panics.
@@ -410,4 +317,26 @@ pub fn install_panic_hook() {
             &format!("panic_location={location}\npanic_message={message}"),
         );
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn spool_writes_private_regular_files() {
+        let dir = std::env::temp_dir().join(format!("nightzuku-spool-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let spool = dir.join("spool");
+        assert!(append_to_spool_file(spool.to_str().unwrap(), b"snapshot").is_some());
+        assert_eq!(fs::read(&spool).unwrap(), b"snapshot");
+        assert_eq!(fs::metadata(&spool).unwrap().mode() & 0o777, 0o600);
+
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&spool, &link).unwrap();
+        assert!(append_to_spool_file(link.to_str().unwrap(), b"ignored").is_none());
+        assert_eq!(fs::read(&spool).unwrap(), b"snapshot");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

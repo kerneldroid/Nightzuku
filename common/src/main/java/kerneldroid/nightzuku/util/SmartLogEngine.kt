@@ -3,8 +3,10 @@ package kerneldroid.nightzuku.util
 import android.os.Build
 import android.os.Process
 import android.system.Os
+import android.system.OsConstants
 import android.util.Base64
 import java.io.File
+import java.io.FileDescriptor
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.text.SimpleDateFormat
@@ -30,8 +32,7 @@ object SmartLogEngine {
     const val DEFAULT_MANAGER_PACKAGE = "kerneldroid.nightzuku"
     const val MANAGER_PROVIDER_AUTHORITY = "kerneldroid.nightzuku.shizuku"
 
-    /** Server-to-server spool paths (readable by UID 0 / UID 2000). */
-    const val SPOOL_TMP_PATH = "/data/local/tmp/nightzuku_smart.log"
+    /** Private spool shared by the native starter and the privileged server. */
     const val SPOOL_SHELL_PATH = "/data/user_de/0/com.android.shell/nightzuku_smart.log"
     const val SPOOL_FILE_NAME = "nightzuku_smart.log"
 
@@ -59,9 +60,7 @@ object SmartLogEngine {
     fun getManagerPackage(): String = activeManagerPackage
 
     /**
-     * App-owned external cache spool path accessible to both UID 0 / UID 2000 AND the
-     * `untrusted_app` Manager under Android 10+ SELinux / FUSE rules, even when `shizuku_server`
-     * is dead.
+     * Legacy external cache spool path. The Manager can still import old snapshots from it.
      */
     @JvmStatic
     @JvmOverloads
@@ -69,8 +68,7 @@ object SmartLogEngine {
         "/storage/emulated/$activeManagerUserId/Android/data/$managerPackage/cache/$SPOOL_FILE_NAME"
 
     /**
-     * App-owned internal DE cache spool path written by UID 0 (root) with matching app UID/GID
-     * and inherited `app_data_file` SELinux label.
+     * Legacy device-encrypted Manager cache spool path.
      */
     @JvmStatic
     @JvmOverloads
@@ -78,8 +76,7 @@ object SmartLogEngine {
         "/data/user_de/$activeManagerUserId/$managerPackage/cache/$SPOOL_FILE_NAME"
 
     /**
-     * App-owned internal CE cache spool path written by UID 0 (root) with matching app UID/GID
-     * and inherited `app_data_file` SELinux label.
+     * Legacy credential-encrypted Manager cache spool path.
      */
     @JvmStatic
     @JvmOverloads
@@ -103,7 +100,8 @@ object SmartLogEngine {
         get() = spoolAppCeCachePath()
 
     const val MAX_SNAPSHOTS_RETAINED = 25
-    private const val MAX_SPOOL_FILE_BYTES = 128 * 1024L
+    private const val MAX_SPOOL_FILE_BYTES = 128 * 1024
+    private const val MODE_OWNER_ONLY = 0x180
 
     data class SmartLogSnapshot(
         val id: String = UUID.randomUUID().toString().take(8),
@@ -174,8 +172,9 @@ object SmartLogEngine {
 
     @JvmStatic
     fun serializeSnapshot(snapshot: SmartLogSnapshot): String {
-        val cleanSummary = snapshot.summary.replace('\n', ' ').trim()
+        val cleanSummary = snapshot.summary.take(2_000).replace('\n', ' ').trim()
         val cleanDetails = snapshot.details
+            .take(16_000)
             .replace(BEGIN_MARKER, "[SNAPSHOT_BEGIN]")
             .replace(END_MARKER, "[SNAPSHOT_END]")
             .trim()
@@ -305,7 +304,7 @@ object SmartLogEngine {
             val combinedOccurrences = if (prev.id == candidate.id) {
                 maxOf(prev.occurrences, candidate.occurrences)
             } else {
-                prev.occurrences + candidate.occurrences
+                (prev.occurrences.toLong() + candidate.occurrences).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             }
             val latestTs = maxOf(prev.timestampMs, candidate.timestampMs)
             val richerDetails = if (candidate.details.length >= prev.details.length) candidate.details else prev.details
@@ -319,82 +318,81 @@ object SmartLogEngine {
         }
     }
 
-    /**
-     * Appends a snapshot to a spool file on disk, pruning older entries if the file exceeds [MAX_SPOOL_FILE_BYTES].
-     * When running as root (`UID 0`) and writing into the Manager's internal cache directory,
-     * automatically copies the parent directory's UID/GID and SELinux security context (`app_data_file`)
-     * so `untrusted_app` can read the file without SELinux denials even when `shizuku_server` is dead.
-     */
     @JvmStatic
-    fun appendSnapshotToFile(file: File, snapshot: SmartLogSnapshot, inheritParentOwnerAndSeContext: Boolean = false) {
-        try {
-            val parent = file.parentFile ?: return
-            if (!parent.exists()) {
-                if (inheritParentOwnerAndSeContext) {
-                    // Do not create `/data/user_de/0/kerneldroid.nightzuku/cache` if the package dir doesn't exist
-                    return
-                }
-                parent.mkdirs()
-            }
-            val existing = if (file.exists() && file.canRead()) {
-                parseSnapshots(file.readText(Charsets.UTF_8))
-            } else {
-                emptyList()
-            }
-            val updated = mergeSnapshots(existing, listOf(snapshot))
-            val serialized = serializeSnapshots(updated)
-            val bytes = serialized.toByteArray(Charsets.UTF_8)
-            if (bytes.size > MAX_SPOOL_FILE_BYTES) {
-                val trimmed = updated.takeLast(MAX_SNAPSHOTS_RETAINED / 2)
-                file.writeText(serializeSnapshots(trimmed), Charsets.UTF_8)
-            } else {
-                file.writeText(serialized, Charsets.UTF_8)
-            }
-            if (inheritParentOwnerAndSeContext && runCatching { Process.myUid() == 0 }.getOrDefault(false)) {
-                applyParentOwnerAndSeLinuxContext(parent, file)
-            } else {
-                file.setReadable(true, false)
-            }
-        } catch (_: Throwable) {
+    fun readSpool(file: File): List<SmartLogSnapshot> = withSpool(file, OsConstants.O_RDONLY) { fd ->
+        parseSnapshots(readSpoolText(fd))
+    } ?: emptyList()
+
+    @JvmStatic
+    fun appendSnapshotToFile(file: File, snapshot: SmartLogSnapshot) {
+        withSpool(file, OsConstants.O_RDWR or OsConstants.O_CREAT) { fd ->
+            val existing = parseSnapshots(readSpoolText(fd))
+            writeSpool(fd, mergeSnapshots(existing, listOf(snapshot)))
         }
     }
 
-    /**
-     * Writes [snapshot] to all privileged and SELinux-accessible cross-process spool locations.
-     */
     @JvmStatic
-    fun appendSnapshotToAllSpools(snapshot: SmartLogSnapshot) {
+    fun writeSpool(file: File, snapshots: List<SmartLogSnapshot>) {
+        withSpool(file, OsConstants.O_WRONLY or OsConstants.O_CREAT) { fd -> writeSpool(fd, snapshots) }
+    }
+
+    private fun writeSpool(fd: FileDescriptor, snapshots: List<SmartLogSnapshot>) {
+        var start = 0
+        var bytes = serializeSnapshots(snapshots).toByteArray(Charsets.UTF_8)
+        while (bytes.size > MAX_SPOOL_FILE_BYTES && start < snapshots.lastIndex) {
+            start++
+            bytes = serializeSnapshots(snapshots.subList(start, snapshots.size)).toByteArray(Charsets.UTF_8)
+        }
+        Os.fchmod(fd, MODE_OWNER_ONLY)
+        Os.lseek(fd, 0, OsConstants.SEEK_SET)
+        var offset = 0
+        while (offset < bytes.size) {
+            val written = Os.write(fd, bytes, offset, bytes.size - offset)
+            if (written <= 0) break
+            offset += written
+        }
+        Os.ftruncate(fd, offset.toLong())
+    }
+
+    private fun <T> withSpool(file: File, access: Int, action: (FileDescriptor) -> T): T? {
+        val fd = try {
+            Os.open(file.absolutePath, access or OsConstants.O_NOFOLLOW or OsConstants.O_NONBLOCK or
+                OsConstants.O_CLOEXEC, MODE_OWNER_ONLY)
+        } catch (_: Exception) {
+            return null
+        }
+        try {
+            val stat = Os.fstat(fd)
+            if (!OsConstants.S_ISREG(stat.st_mode) || stat.st_nlink != 1L) return null
+            if (file.absolutePath == SPOOL_SHELL_PATH && stat.st_uid != 0 && stat.st_uid != 2000) {
+                return null
+            }
+            return action(fd)
+        } catch (_: Exception) {
+            return null
+        } finally {
+            runCatching { Os.close(fd) }
+        }
+    }
+
+    private fun readSpoolText(fd: FileDescriptor): String {
+        val length = Os.fstat(fd).st_size
+        val bytes = ByteArray(length.coerceIn(0, MAX_SPOOL_FILE_BYTES.toLong()).toInt())
+        Os.lseek(fd, length - bytes.size, OsConstants.SEEK_SET)
+        var used = 0
+        while (used < bytes.size) {
+            val size = Os.read(fd, bytes, used, bytes.size - used)
+            if (size <= 0) break
+            used += size
+        }
+        return String(bytes, 0, used, Charsets.UTF_8)
+    }
+
+    @JvmStatic
+    fun appendServerSnapshot(snapshot: SmartLogSnapshot) {
         val uid = runCatching { Process.myUid() }.getOrDefault(-1)
-        // /data/local/tmp and the shell DE dir are only writable by the server (uid 2000/0);
-        // writing them from untrusted_app would only produce SELinux denials.
         if (uid == 0 || uid == 2000) {
-            appendSnapshotToFile(File(SPOOL_TMP_PATH), snapshot)
             appendSnapshotToFile(File(SPOOL_SHELL_PATH), snapshot)
-        }
-        // Use the manager user’s emulated storage path directly.
-        appendSnapshotToFile(File(spoolExtEmulatedPath()), snapshot)
-        if (uid == 0) {
-            appendSnapshotToFile(File(spoolAppDeCachePath()), snapshot, inheritParentOwnerAndSeContext = true)
-            appendSnapshotToFile(File(spoolAppCeCachePath()), snapshot, inheritParentOwnerAndSeContext = true)
-        }
-    }
-
-    private fun applyParentOwnerAndSeLinuxContext(parentDir: File, targetFile: File) {
-        try {
-            val st = Os.stat(parentDir.absolutePath)
-            Os.chown(targetFile.absolutePath, st.st_uid, st.st_gid)
-            Os.chmod(targetFile.absolutePath, 384) // 0600
-        } catch (_: Throwable) {
-        }
-        try {
-            val selinuxClass = Class.forName("android.os.SELinux")
-            val getFileContext = selinuxClass.getDeclaredMethod("getFileContext", String::class.java)
-            val setFileContext = selinuxClass.getDeclaredMethod("setFileContext", String::class.java, String::class.java)
-            val parentCtx = getFileContext.invoke(null, parentDir.absolutePath) as? String
-            if (!parentCtx.isNullOrBlank()) {
-                setFileContext.invoke(null, targetFile.absolutePath, parentCtx)
-            }
-        } catch (_: Throwable) {
         }
     }
 

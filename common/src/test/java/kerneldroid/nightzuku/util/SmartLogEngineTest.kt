@@ -49,6 +49,22 @@ class SmartLogEngineTest {
     }
 
     @Test
+    fun oversizedSnapshotIsTruncatedAndStillParses() {
+        val snapshot = SmartLogEngine.SmartLogSnapshot(
+            source = "SERVER",
+            category = "TEST",
+            severity = "ERROR",
+            summary = "s".repeat(10_000),
+            details = "diagnostics ".repeat(10_000)
+        )
+        val parsed = SmartLogEngine.parseSnapshots(SmartLogEngine.serializeSnapshot(snapshot)).single()
+        assertEquals(snapshot.id, parsed.id)
+        assertTrue(parsed.summary.length < snapshot.summary.length)
+        assertTrue(parsed.details.length < snapshot.details.length)
+        assertTrue(parsed.details.startsWith("diagnostics "))
+    }
+
+    @Test
     fun formatMergedReportKeepsSnapshotsReadableWithoutBoxArt() {
         val s1 = SmartLogEngine.SmartLogSnapshot(
             id = "snap1",

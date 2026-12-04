@@ -51,7 +51,7 @@ object InstalledPackagesCompat {
                     appendLine(SmartLogEngine.stackTraceToString(error))
                 }
             )
-            SmartLogEngine.appendSnapshotToAllSpools(snap)
+            SmartLogEngine.appendServerSnapshot(snap)
         } catch (_: Throwable) {
         }
     }

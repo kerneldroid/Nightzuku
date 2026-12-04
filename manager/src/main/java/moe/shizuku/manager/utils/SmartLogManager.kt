@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.Parcel
-import com.topjohnwu.superuser.Shell
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
@@ -100,7 +99,6 @@ object SmartLogManager {
             return
         }
 
-        ensureSpoolDirectories(ctx)
         installUncaughtExceptionHandler(ctx)
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
 
@@ -108,23 +106,6 @@ object SmartLogManager {
             loadLocalSnapshots(ctx)
             inspectHistoricalProcessExits(ctx)
             syncWithServerAndDisk()
-        }
-    }
-
-    /**
-     * Ensures the Manager's internal DE/CE cache directories and external app-specific cache
-     * directory (`/storage/emulated/0/Android/data/kerneldroid.nightzuku/cache`) exist so
-     * `rust/starter` and `shizuku_server` can write SELinux-accessible spool files even when
-     * the server dies before Binder comes up.
-     */
-    private fun ensureSpoolDirectories(context: Context) {
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                context.createDeviceProtectedStorageContext().cacheDir?.mkdirs()
-            }
-            context.cacheDir?.mkdirs()
-            context.externalCacheDir?.mkdirs()
-            context.externalCacheDirs?.forEach { it?.mkdirs() }
         }
     }
 
@@ -162,8 +143,6 @@ object SmartLogManager {
         files.add(File(SmartLogEngine.spoolAppDeCachePath(managerPackage)))
         files.add(File(SmartLogEngine.spoolAppCeCachePath(managerPackage)))
         files.add(File(SmartLogEngine.spoolExtEmulatedPath(managerPackage)))
-        // /data/local/tmp and the shell DE dir are deliberately absent: SELinux denies them to
-        // untrusted_app. The server reads those and delivers them over Binder or pushSmartLog.
         return files.toList()
     }
 
@@ -238,6 +217,7 @@ object SmartLogManager {
             snapshots.clear()
             snapshots.addAll(merged)
             val file = resolveStorageFile(context)
+            file.parentFile?.mkdirs()
             SmartLogEngine.appendSnapshotToFile(file, snapshot)
         }
         runCatching {
@@ -345,8 +325,8 @@ object SmartLogManager {
         synchronized(lock) {
             try {
                 val file = resolveStorageFile(context)
-                if (file.exists() && file.canRead()) {
-                    val parsed = SmartLogEngine.parseSnapshots(file.readText(Charsets.UTF_8))
+                val parsed = SmartLogEngine.readSpool(file)
+                if (parsed.isNotEmpty()) {
                     val merged = SmartLogEngine.mergeSnapshots(snapshots, parsed)
                     snapshots.clear()
                     snapshots.addAll(merged)
@@ -361,7 +341,7 @@ object SmartLogManager {
         try {
             val file = resolveStorageFile(context)
             file.parentFile?.mkdirs()
-            file.writeText(SmartLogEngine.serializeSnapshots(snapshots), Charsets.UTF_8)
+            SmartLogEngine.writeSpool(file, snapshots)
         } catch (_: Throwable) {
         }
     }
@@ -370,7 +350,6 @@ object SmartLogManager {
     fun syncAll(context: Context? = null) {
         if (context != null) {
             appContext = context.applicationContext ?: context
-            ensureSpoolDirectories(appContext!!)
         }
         scope.launch {
             val ctx = appContext ?: runCatching { application.applicationContext }.getOrNull()
@@ -386,21 +365,12 @@ object SmartLogManager {
         val ctx = appContext ?: runCatching { application.applicationContext }.getOrNull()
         val incoming = ArrayList<SmartLogSnapshot>()
 
-        // 1. Ingest the spool files the manager is allowed to read: its own DE/CE cache and the
-        // app-specific external cache. Server-only paths (/data/local/tmp, shell DE) are read by
-        // shizuku_server and delivered over Binder below.
+        // Import old app-cache snapshots using the Manager's own permissions.
         for (spoolFile in resolveAccessibleSpoolFiles(ctx)) {
-            runCatching {
-                if (spoolFile.exists() && spoolFile.canRead()) {
-                    val parsed = SmartLogEngine.parseSnapshots(spoolFile.readText(Charsets.UTF_8))
-                    if (parsed.isNotEmpty()) {
-                        incoming.addAll(parsed)
-                    }
-                }
-            }
+            incoming.addAll(SmartLogEngine.readSpool(spoolFile))
         }
 
-        // 2. Query shizuku_server over Binder if running
+        // Fetch the private server spool over Binder when the server is running.
         val binder = runCatching { Shizuku.getBinder() }.getOrNull()
         if (binder != null && binder.pingBinder()) {
             val serverBundle = fetchServerSmartLogsBundle(binder)
@@ -412,20 +382,6 @@ object SmartLogManager {
                 val audit = serverBundle.getString("qprCompatAudit")
                 if (!audit.isNullOrBlank()) {
                     serverQprAudit = audit
-                }
-            }
-        } else {
-            // 3. Fallback when server is dead and a cached root shell is open: read shell spool files via su
-            runCatching {
-                val cachedShell = Shell.getCachedShell()
-                if (cachedShell != null && cachedShell.isRoot) {
-                    val out = ArrayList<String>()
-                    Shell.cmd(
-                        "cat ${SmartLogEngine.SPOOL_TMP_PATH} ${SmartLogEngine.SPOOL_SHELL_PATH} 2>/dev/null"
-                    ).to(out).exec()
-                    if (out.isNotEmpty()) {
-                        incoming.addAll(SmartLogEngine.parseSnapshots(out.joinToString("\n")))
-                    }
                 }
             }
         }
