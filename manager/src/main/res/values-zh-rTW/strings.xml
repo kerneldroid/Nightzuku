@@ -203,12 +203,11 @@
     <string name="starter_mode_adb_badge">無線 ADB (uid 2000)</string>
     <string name="starter_output_title">執行日誌</string>
     <string name="starter_copy_log">複製日誌</string>
-    <string name="app_management_search_hint">搜尋應用程式名稱或包名…</string>
+    <string name="app_management_search_hint">搜尋應用程式…</string>
     <string name="app_management_search_empty">未找到匹配的應用程式。</string>
     <string name="app_management_section_native">原生通道 (Nightzuku API)</string>
     <string name="app_management_section_legacy">兼容通道 (Shizuku API)</string>
     <string name="app_management_search_clear">清除搜尋</string>
-    <string name="app_management_hold_hint">長按應用程式 2 秒可打開深度權限控製</string>
     <string name="app_management_badge_native">原生通道</string>
     <string name="app_management_badge_legacy">兼容通道</string>
     <string name="app_control_title">深度應用程式控製</string>

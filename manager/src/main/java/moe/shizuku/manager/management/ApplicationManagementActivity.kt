@@ -15,8 +15,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,11 +26,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
@@ -45,7 +46,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -58,7 +58,6 @@ import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -72,24 +71,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,7 +100,6 @@ import java.util.Locale
 import java.util.Objects
 import kerneldroid.nightzuku.api.NightProtocol
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -130,8 +125,6 @@ import rikka.lifecycle.Status
 import rikka.shizuku.Shizuku
 
 private const val PERMISSION_POLL_MS = 2500L
-private const val DEEP_CONTROL_HOLD_MS = 2000L
-private const val DEEP_CONTROL_PROGRESS_DELAY_MS = 220L
 
 class ApplicationManagementActivity : AppActivity() {
 
@@ -442,20 +435,7 @@ class ApplicationManagementActivity : AppActivity() {
                                                     onExpandedChange = { },
                                                     modifier = Modifier.fillMaxWidth(),
                                                     shape = MaterialTheme.shapes.extraLarge
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(R.string.app_management_search_hint),
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.padding(16.dp)
-                                                    )
-                                                }
-                                                Text(
-                                                    text = stringResource(R.string.app_management_hold_hint),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.padding(horizontal = 6.dp)
-                                                )
+                                                ) {}
                                             }
                                         }
 
@@ -485,7 +465,7 @@ class ApplicationManagementActivity : AppActivity() {
                                                     count = nativeRows.size,
                                                     row = row,
                                                     onToggle = onToggle,
-                                                    onDeepHold = { activeControlKey = row.key }
+                                                    onOpenDetails = { activeControlKey = row.key }
                                                 )
                                             }
                                         }
@@ -509,7 +489,7 @@ class ApplicationManagementActivity : AppActivity() {
                                                     count = legacyRows.size,
                                                     row = row,
                                                     onToggle = onToggle,
-                                                    onDeepHold = { activeControlKey = row.key }
+                                                    onOpenDetails = { activeControlKey = row.key }
                                                 )
                                             }
                                         }
@@ -577,88 +557,44 @@ private fun AppPermissionRow(
     count: Int,
     row: AppRow,
     onToggle: (AppRow) -> Unit,
-    onDeepHold: () -> Unit
+    onOpenDetails: () -> Unit
 ) {
-    val haptics = LocalHapticFeedback.current
-    val currentOnDeepHold by rememberUpdatedState(onDeepHold)
-    var holdProgress by remember { mutableFloatStateOf(0f) }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pointerInput(row.key) {
-                coroutineScope {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val startPosition = down.position
-                        val touchSlop = viewConfiguration.touchSlop
-                        var triggered = false
-                        val holdJob = launch {
-                            delay(DEEP_CONTROL_PROGRESS_DELAY_MS)
-                            val startMs = System.currentTimeMillis()
-                            val remainingDuration = DEEP_CONTROL_HOLD_MS - DEEP_CONTROL_PROGRESS_DELAY_MS
-                            while (true) {
-                                val elapsed = System.currentTimeMillis() - startMs
-                                holdProgress = (elapsed.toFloat() / remainingDuration.toFloat()).coerceIn(0f, 1f)
-                                if (elapsed >= remainingDuration) {
-                                    triggered = true
-                                    holdProgress = 0f
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    currentOnDeepHold()
-                                    break
-                                }
-                                delay(16L)
-                            }
-                        }
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (change.changedToUpIgnoreConsumed() || !change.pressed) {
-                                    if (triggered) {
-                                        change.consume()
-                                    }
-                                    break
-                                }
-                                if ((change.position - startPosition).getDistance() > touchSlop) {
-                                    break
-                                }
-                                if (triggered) {
-                                    change.consume()
-                                }
-                            }
-                        } finally {
-                            holdJob.cancel()
-                            holdProgress = 0f
-                        }
-                    }
-                }
-            }
+    SegmentedListItem(
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ),
+        contentPadding = PaddingValues(0.dp)
     ) {
-        SegmentedListItem(
-            onClick = { onToggle(row) },
-            shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
-            colors = ListItemDefaults.segmentedColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-            ),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            leadingContent = {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(role = Role.Button, onClick = onOpenDetails)
+                    .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Surface(
                     modifier = Modifier.size(44.dp),
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHighest
                 ) {
                     row.icon?.let { icon ->
-                        Image(
-                            bitmap = icon,
-                            contentDescription = null,
-                            modifier = Modifier.size(44.dp)
-                        )
+                        Image(bitmap = icon, contentDescription = null)
                     }
                 }
-            },
-            supportingContent = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = row.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         text = row.packageName,
                         style = MaterialTheme.typography.bodyMedium,
@@ -666,80 +602,79 @@ private fun AppPermissionRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (row.isOneTime && row.granted) {
-                            AssistChip(
-                                onClick = {},
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Schedule,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                },
-                                colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                    labelColor = MaterialTheme.colorScheme.onTertiaryContainer
-                                ),
-                                label = { Text(stringResource(R.string.app_control_session_only)) }
-                            )
-                        }
-                        if (row.timerRemainingMs > 0L && row.granted) {
-                            AssistChip(
-                                onClick = {},
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Timer,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                },
-                                colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    labelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                ),
-                                label = { Text(formatDurationShort(row.timerRemainingMs)) }
-                            )
-                        }
-                        if (row.requiresRoot) {
-                            AssistChip(
-                                onClick = {},
-                                label = {
-                                    Text(stringResource(R.string.app_management_item_summary_requires_root))
-                                }
-                            )
-                        }
-                    }
-                    if (holdProgress > 0f) {
-                        LinearProgressIndicator(
-                            progress = { holdProgress },
+                    val sessionOnly = row.granted && row.isOneTime
+                    val timerActive = row.granted && row.timerRemainingMs > 0L
+                    if (sessionOnly || timerActive || row.requiresRoot) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 4.dp)
-                        )
+                                .padding(top = 6.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (sessionOnly) {
+                                AppStatusLabel(
+                                    text = stringResource(R.string.app_control_session_only),
+                                    icon = Icons.Rounded.Schedule,
+                                    container = MaterialTheme.colorScheme.tertiaryContainer,
+                                    content = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                            }
+                            if (timerActive) {
+                                AppStatusLabel(
+                                    text = formatDurationShort(row.timerRemainingMs),
+                                    icon = Icons.Rounded.Timer,
+                                    container = MaterialTheme.colorScheme.secondaryContainer,
+                                    content = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                            if (row.requiresRoot) {
+                                AppStatusLabel(
+                                    text = stringResource(R.string.app_management_item_summary_requires_root),
+                                    container = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    content = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
-            },
-            trailingContent = {
-                ExpressiveSwitch(
-                    checked = row.granted,
-                    onCheckedChange = { onToggle(row) }
-                )
             }
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = row.granted,
+                        role = Role.Switch,
+                        onValueChange = { onToggle(row) }
+                    )
+                    .semantics { contentDescription = row.title }
+                    .padding(start = 8.dp, end = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                ExpressiveSwitch(checked = row.granted, onCheckedChange = null)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppStatusLabel(
+    text: String,
+    container: Color,
+    content: Color,
+    icon: ImageVector? = null
+) {
+    Surface(shape = MaterialTheme.shapes.small, color = container, contentColor = content) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = row.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
+            }
+            Text(text, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
