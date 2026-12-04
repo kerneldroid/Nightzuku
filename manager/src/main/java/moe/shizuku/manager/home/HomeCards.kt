@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -44,7 +46,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -58,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.text.HtmlCompat
@@ -457,13 +459,12 @@ internal fun HomeScreen(
                         showChevron = false,
                         onClick = onOpenSmartLogs,
                         headerAction = {
-                            IconButton(onClick = { onCopyDiagnostics(diagnostics) }) {
-                                ShizukuIcon(
-                                    icon = R.drawable.ic_content_copy_24,
-                                    contentDescription = stringResource(R.string.home_diagnostics_copy),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                            HomeRowButton(
+                                label = R.string.home_diagnostics_copy,
+                                icon = R.drawable.ic_content_copy_24,
+                                onClick = { onCopyDiagnostics(diagnostics) },
+                                iconOnly = true
+                            )
                         }
                     )
                     HomeRow(
@@ -747,26 +748,33 @@ internal fun HomeRow(
 }
 
 @Composable
-internal fun HomeRowButton(
+private fun HomeRowButton(
     @StringRes label: Int,
     @DrawableRes icon: Int,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    iconOnly: Boolean = false
 ) {
-    TextButton(
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 8.dp)
+    val text = stringResource(label)
+    val tint = if (iconOnly) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+    // Compose expands the touch target without reserving a button-height gap under the title.
+    Row(
+        modifier = Modifier
+            .clickable(role = Role.Button, onClick = onClick)
+            .widthIn(min = 48.dp)
+            .heightIn(min = 24.dp)
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         ShizukuIcon(
             icon = icon,
-            contentDescription = null,
-            modifier = Modifier
-                .padding(end = 6.dp)
-                .size(18.dp)
+            contentDescription = if (iconOnly) text else null,
+            tint = tint,
+            modifier = Modifier.size(if (iconOnly) 20.dp else 18.dp)
         )
-        Text(
-            text = stringResource(label),
-            style = MaterialTheme.typography.labelLarge
-        )
+        if (!iconOnly) {
+            Text(text = text, color = tint, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 
