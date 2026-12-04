@@ -93,7 +93,7 @@ object SmartLogManager {
     fun init(context: Context) {
         val ctx = context.applicationContext ?: context
         appContext = ctx
-        SmartLogEngine.setManagerPackage(ctx.packageName)
+        SmartLogEngine.setManagerPackage(ctx.packageName, UserHandleCompat.myUserId())
         HiddenApiIntrospector.exemptHiddenApis()
         if (!initialized.compareAndSet(false, true)) {
             scope.launch { syncWithServerAndDisk() }
@@ -179,7 +179,7 @@ object SmartLogManager {
         }
         val ctx = context.applicationContext ?: context
         appContext = ctx
-        SmartLogEngine.setManagerPackage(ctx.packageName)
+        SmartLogEngine.setManagerPackage(ctx.packageName, UserHandleCompat.myUserId())
         val parsed = SmartLogEngine.parseSnapshots(rawPayload)
         if (parsed.isEmpty()) {
             return false

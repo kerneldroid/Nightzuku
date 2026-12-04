@@ -40,7 +40,8 @@ object UserAccessPolicy {
         PRIMARY("primary"),
         WORK_PROFILE("work_profile"),
         ISOLATED_CONTAINER("isolated_container"),
-        SECONDARY_USER("secondary_user");
+        SECONDARY_USER("secondary_user"),
+        HEADLESS_SYSTEM("headless_system");
 
         companion object {
             fun fromWireName(value: String?): ProfileKind {
@@ -57,7 +58,7 @@ object UserAccessPolicy {
     )
 
     @JvmStatic
-    fun classify(userInfo: UserInfo): ProfileKind {
+    fun classify(userInfo: UserInfo, primaryUserId: Int = 0): ProfileKind {
         val userType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             runCatching { userInfo.userType }.getOrNull()
         } else {
@@ -67,15 +68,23 @@ object UserAccessPolicy {
             userId = userInfo.id,
             userType = userType,
             flags = userInfo.flags,
-            name = userInfo.name
+            name = userInfo.name,
+            primaryUserId = primaryUserId
         )
     }
 
     @JvmStatic
-    fun classify(userId: Int, userType: String?, flags: Int, name: String?): ProfileKind {
-        if (userId == 0) {
+    fun classify(
+        userId: Int,
+        userType: String?,
+        flags: Int,
+        name: String?,
+        primaryUserId: Int = 0
+    ): ProfileKind {
+        if (userId == primaryUserId) {
             return ProfileKind.PRIMARY
         }
+        if (userId == 0) return ProfileKind.HEADLESS_SYSTEM
 
         val lowerType = userType?.lowercase().orEmpty()
         val lowerName = name?.lowercase().orEmpty()
@@ -104,12 +113,10 @@ object UserAccessPolicy {
 
     @JvmStatic
     fun isUserAllowed(userId: Int, kind: ProfileKind, config: ShizukuConfig): Boolean {
-        if (userId == 0 || kind == ProfileKind.PRIMARY) {
-            return true
-        }
         val explicitAllowed = config.allowedUserIds?.contains(userId) == true
         return when (kind) {
             ProfileKind.PRIMARY -> true
+            ProfileKind.HEADLESS_SYSTEM -> false
             ProfileKind.ISOLATED_CONTAINER -> {
                 // Isolated containers (Knox / Secure Folder / Private Space / Dual Messenger) are
                 // blocked whenever blockIsolatedProfiles is enabled, and never auto-enabled even

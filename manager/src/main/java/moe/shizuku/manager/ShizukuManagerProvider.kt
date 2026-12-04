@@ -21,6 +21,7 @@ import moe.shizuku.manager.settings.SecurityPolicyState
 import moe.shizuku.manager.utils.Logger.LOGGER
 import moe.shizuku.manager.utils.SmartLogManager
 import moe.shizuku.manager.utils.UserHandleCompat
+import rikka.shizuku.common.util.PlatformUsers
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuApiConstants
 import rikka.shizuku.ShizukuApiConstants.USER_SERVICE_ARG_TOKEN
@@ -58,10 +59,15 @@ class ShizukuManagerProvider : NightProvider() {
             // when the server policy cannot be queried (fail closed), or for non-primary users;
             // rely on the server push above to enforce server policy. Privileged callers (manager,
             // root, shell) are exempt from the authorized-only direct-return restriction.
+            val directUser = when (PlatformUsers.isHeadlessSystemUserMode()) {
+                false -> 0
+                true -> UserHandleCompat.myUserId()
+                null -> null
+            }
             if (policy == null ||
                 (!isPrivilegedCaller &&
                     (policy.binderDeliveryMode == SecurityPolicyState.BINDER_DELIVERY_AUTHORIZED_ONLY ||
-                        UserHandleCompat.getUserId(callingUid) != 0))
+                        UserHandleCompat.getUserId(callingUid) != directUser))
             ) {
                 return null
             }

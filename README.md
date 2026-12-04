@@ -47,6 +47,7 @@ cd Nightzuku
 - [API and integration guide](https://github.com/kerneldroid/nightzuku-api)
 - [Automation and Intents](docs/automation-and-intents.md)
 - [Android 17 compatibility research](docs/android17/README.md)
+- [Googlebook and headless Android users](docs/googlebook.md)
 - [Unit test workflow](.github/workflows/unit-tests.yml)
 
 ## License

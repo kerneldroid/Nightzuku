@@ -143,11 +143,11 @@ class ShizukuUserServiceManager : UserServiceManager() {
     private fun resolveVerifiedManagerApkPath(): String {
         val expected = managerBaseline
         val pi = ShizukuService.getManagerPackageInfo()
-            ?: throw SecurityException("Manager package not found in user 0")
+            ?: throw SecurityException("Manager package not found in user ${ManagerIdentity.userId}")
         val ai = pi.applicationInfo
-            ?: throw SecurityException("Manager ApplicationInfo missing in user 0")
+            ?: throw SecurityException("Manager ApplicationInfo missing in user ${ManagerIdentity.userId}")
         if (expected != null) {
-            val snapshot = PackageSignatureVerifier.extractSnapshot(pi, 0)
+            val snapshot = PackageSignatureVerifier.extractSnapshot(pi, ManagerIdentity.userId)
             if (!expected.matches(snapshot)) {
                 throw SecurityException("Manager APK signature mismatch against server baseline")
             }

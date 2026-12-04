@@ -18,6 +18,7 @@ import java.io.File
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
 import rikka.hidden.compat.PackageManagerApis
+import rikka.shizuku.common.util.PlatformUsers
 import stub.dalvik.system.VMRuntimeHidden
 
 object ShizukuShellLoader {
@@ -25,6 +26,7 @@ object ShizukuShellLoader {
     private const val ACTION_REQUEST_BINDER_NIGHT = "kerneldroid.nightzuku.intent.action.REQUEST_BINDER"
     private const val REQUEST_BINDER_TIMEOUT_MS = 5_000L
 
+    private var requestUserId: Int = 0
     private var args: Array<String>? = null
     private var callingPackage: String? = null
     private var handler: Handler? = null
@@ -72,8 +74,17 @@ object ShizukuShellLoader {
             ActivityManagerNative.asInterface(amBinder)
         }
 
+        val uid = Os.getuid()
+        val userId = if (uid == 0 || uid == 2000) {
+            PlatformUsers.resolveManagerUserId() ?: run {
+                abort("Could not resolve Android's main user")
+                return
+            }
+        } else {
+            uid / 100000
+        }
+        requestUserId = userId
         try {
-            val userId = Os.getuid() / 100000
             if (Build.VERSION.SDK_INT >= 30) {
                 val method = findBroadcastMethod(am)
                     ?: throw RuntimeException("Cannot find broadcastIntentWithFeature on " + am.javaClass)
@@ -133,25 +144,29 @@ object ShizukuShellLoader {
             )
 
             am.startActivityAsUser(
-                null, callingPackage, activityIntent, null, null, null, 0, 0, null, null, Os.getuid() / 100000
+                null, callingPackage, activityIntent, null, null, null, 0, 0, null, null, userId
             )
         }
     }
 
-    private fun resolveVerifiedManagerSourceDir(reportedSourceDir: String): String {
+    private fun resolveVerifiedManagerSourceDir(reportedSourceDir: String): String? {
         val verified = try {
-            PackageManagerApis.getApplicationInfoNoThrow(BuildConfig.MANAGER_APPLICATION_ID, 0L, 0)?.sourceDir
+            val lookupUser = if (PlatformUsers.isHeadlessSystemUserMode() == false) 0 else requestUserId
+            PackageManagerApis.getApplicationInfoNoThrow(BuildConfig.MANAGER_APPLICATION_ID, 0L, lookupUser)?.sourceDir
         } catch (_: Throwable) {
             null
         }
         if (!verified.isNullOrEmpty()) {
             return verified
         }
-        return reportedSourceDir
+        return reportedSourceDir.takeIf { PlatformUsers.isHeadlessSystemUserMode() == false }
     }
 
     private fun onBinderReceived(binder: IBinder, reportedSourceDir: String) {
-        val sourceDir = resolveVerifiedManagerSourceDir(reportedSourceDir)
+        val sourceDir = resolveVerifiedManagerSourceDir(reportedSourceDir) ?: run {
+            abort("Could not verify the Nightzuku installation for the current user")
+            return
+        }
         val slashIndex = sourceDir.lastIndexOf('/')
         if (slashIndex <= 0) {
             abort("Invalid manager APK path: $sourceDir")

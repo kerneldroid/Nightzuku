@@ -8,6 +8,7 @@ use std::ffi::{CStr, CString, c_char, c_int};
 use std::io::Write;
 use std::mem;
 use std::os::unix::ffi::OsStringExt;
+use std::process::Command;
 use std::ptr;
 use std::time::{Duration, Instant};
 
@@ -618,6 +619,33 @@ fn switch_cgroup() -> c_int {
     -1
 }
 
+fn read_user_command(operation: &str) -> Option<String> {
+    let output = Command::new("/system/bin/cmd")
+        .args(["user", operation])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout).ok()
+}
+
+fn parse_main_user(output: &str) -> Option<i32> {
+    output.trim().parse::<i32>().ok().filter(|user| *user > 0)
+}
+
+fn resolve_manager_user() -> Option<i32> {
+    // Use Android's UserManager shell interface. On older or non-headless devices the
+    // starter keeps user 0; the Java server independently verifies the manager's user.
+    if android::api_level() >= 31
+        && read_user_command("is-headless-system-user-mode")
+            .is_some_and(|output| output.trim() == "true")
+    {
+        return read_user_command("get-main-user").and_then(|output| parse_main_user(&output));
+    }
+    Some(0)
+}
+
 fn main() {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
@@ -627,10 +655,17 @@ fn main() {
 
     let mut apk_path = String::new();
     let mut replace_pid: Option<c_int> = None;
+    let mut requested_manager_user = None;
     for arg in std::env::args_os() {
         let bytes = arg.into_vec();
         if bytes.starts_with(b"--apk=") {
             apk_path = String::from_utf8_lossy(&bytes[6..]).into_owned();
+        } else if let Some(user_bytes) = bytes.strip_prefix(b"--manager-user=") {
+            requested_manager_user = Some(
+                std::str::from_utf8(user_bytes)
+                    .ok()
+                    .and_then(|value| value.parse::<i32>().ok()),
+            );
         } else if let Some(pid_bytes) = bytes.strip_prefix(b"--replace=") {
             if misc::is_num(pid_bytes) {
                 let parsed = misc::atoi(pid_bytes);
@@ -652,6 +687,16 @@ fn main() {
         );
         exit(EXIT_FATAL_UID);
     }
+
+    let Some(manager_user) = resolve_manager_user() else {
+        eprintln!("fatal: could not identify Android's main user");
+        exit(EXIT_MANAGER_APP_NOT_FOUND);
+    };
+    if requested_manager_user.is_some_and(|requested| requested != Some(manager_user)) {
+        eprintln!("fatal: startup must be requested by the Nightzuku manager user");
+        exit(EXIT_MANAGER_APP_NOT_FOUND);
+    }
+    logging::set_manager_user(manager_user);
 
     selinux::init();
 
@@ -718,20 +763,14 @@ fn main() {
     }
 
     if apk_path.is_empty() {
-        let command = c_arg(&format!("pm path {}", logging::manager_package()));
-        let pipe = unsafe { libc::popen(command.as_ptr(), c"r".as_ptr()) };
-        if !pipe.is_null() {
-            let mut line = [0u8; libc::PATH_MAX as usize];
-            let mut output = String::new();
-            while !unsafe { libc::fgets(line.as_mut_ptr().cast(), libc::PATH_MAX, pipe) }.is_null() {
-                let end = line.iter().position(|byte| *byte == 0).unwrap_or(line.len());
-                output.push_str(&String::from_utf8_lossy(&line[..end]));
-            }
-            if let Some(path) = select_base_apk_path(&output) {
-                apk_path = path;
-            }
-            unsafe {
-                libc::pclose(pipe);
+        if let Ok(output) = Command::new("/system/bin/pm")
+            .args(["path", "--user", &manager_user.to_string(), logging::manager_package()])
+            .output()
+        {
+            if output.status.success() {
+                if let Some(path) = select_base_apk_path(&String::from_utf8_lossy(&output.stdout)) {
+                    apk_path = path;
+                }
             }
         }
     }
@@ -768,6 +807,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn main_user_output_requires_a_positive_id() {
+        assert_eq!(parse_main_user("14\n"), Some(14));
+        for invalid in ["0", "-10000", "None", "user 14", "14\n15"] {
+            assert_eq!(parse_main_user(invalid), None);
+        }
+    }
 
     #[test]
     fn test_dirname_variants() {

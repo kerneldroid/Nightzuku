@@ -36,7 +36,6 @@ import moe.shizuku.manager.ui.compose.ShizukuExpressiveTheme
 import moe.shizuku.manager.utils.CustomTabsHelper
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.SmartLogManager
-import moe.shizuku.manager.utils.UserHandleCompat
 import rikka.core.util.ClipboardUtils
 import rikka.lifecycle.Status
 import rikka.lifecycle.viewModels
@@ -119,7 +118,7 @@ abstract class HomeActivity : AppActivity() {
                         serviceResource = serviceResource,
                         grantedResource = grantedResource,
                         localNetworkPermissionState = localNetworkPermissionState,
-                        isPrimaryUser = UserHandleCompat.myUserId() == 0,
+                        isPrimaryUser = EnvironmentUtils.canStartServer(this@HomeActivity),
                         isRooted = EnvironmentUtils.isRooted(),
                         onRefresh = {
                             checkServerStatus()

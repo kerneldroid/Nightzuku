@@ -98,4 +98,35 @@ class UserAccessPolicyTest {
         assertFalse(UserAccessPolicy.shouldDeliverBinder(ClientRouting.Wire.SHIZUKU, config, isAuthorized = true))
         assertTrue(UserAccessPolicy.shouldDeliverBinder(ClientRouting.Wire.NIGHTZUKU, config, isAuthorized = true))
     }
+
+    @Test
+    fun headlessSystemUserCannotBeEnabledEvenByExplicitOptIn() {
+        val owner = 14
+        val config = ShizukuConfig().apply {
+            blockIsolatedProfiles = false
+            allowSecondaryUsers = true
+            allowedUserIds = mutableListOf(0, owner)
+        }
+        val system = UserAccessPolicy.classify(0, "android.os.usertype.system.HEADLESS", 0, null, owner)
+        val main = UserAccessPolicy.classify(owner, "android.os.usertype.full.SECONDARY", 0, null, owner)
+        assertEquals(UserAccessPolicy.ProfileKind.HEADLESS_SYSTEM, system)
+        assertEquals(UserAccessPolicy.ProfileKind.PRIMARY, main)
+        assertFalse(UserAccessPolicy.isUserAllowed(0, system, config))
+        assertTrue(UserAccessPolicy.isUserAllowed(owner, main, config))
+    }
+
+    @Test
+    fun headlessMainUserDoesNotMakeOtherProfilesPrimary() {
+        val owner = 14
+        val config = ShizukuConfig()
+        val work = UserAccessPolicy.classify(15, "android.os.usertype.profile.MANAGED", 0, null, owner)
+        val secondary = UserAccessPolicy.classify(16, "android.os.usertype.full.SECONDARY", 0, null, owner)
+        val privateProfile = UserAccessPolicy.classify(17, "android.os.usertype.profile.PRIVATE", 0, null, owner)
+        assertEquals(UserAccessPolicy.ProfileKind.WORK_PROFILE, work)
+        assertEquals(UserAccessPolicy.ProfileKind.SECONDARY_USER, secondary)
+        assertEquals(UserAccessPolicy.ProfileKind.ISOLATED_CONTAINER, privateProfile)
+        assertFalse(UserAccessPolicy.isUserAllowed(15, work, config))
+        assertFalse(UserAccessPolicy.isUserAllowed(16, secondary, config))
+        assertFalse(UserAccessPolicy.isUserAllowed(17, privateProfile, config))
+    }
 }

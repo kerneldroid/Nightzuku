@@ -38,15 +38,20 @@ object SmartLogEngine {
     @Volatile
     private var activeManagerPackage: String = DEFAULT_MANAGER_PACKAGE
 
+    @Volatile
+    private var activeManagerUserId = 0
+
     /**
      * Configures the active manager package name used to derive app-owned spool paths in stealth
      * builds. Defaults to [DEFAULT_MANAGER_PACKAGE].
      */
     @JvmStatic
-    fun setManagerPackage(packageName: String?) {
+    @JvmOverloads
+    fun setManagerPackage(packageName: String?, userId: Int = 0) {
         val trimmed = packageName?.trim()
         if (!trimmed.isNullOrEmpty()) {
             activeManagerPackage = trimmed
+            activeManagerUserId = userId
         }
     }
 
@@ -61,7 +66,7 @@ object SmartLogEngine {
     @JvmStatic
     @JvmOverloads
     fun spoolExtEmulatedPath(managerPackage: String = activeManagerPackage): String =
-        "/storage/emulated/0/Android/data/$managerPackage/cache/$SPOOL_FILE_NAME"
+        "/storage/emulated/$activeManagerUserId/Android/data/$managerPackage/cache/$SPOOL_FILE_NAME"
 
     /**
      * App-owned internal DE cache spool path written by UID 0 (root) with matching app UID/GID
@@ -70,7 +75,7 @@ object SmartLogEngine {
     @JvmStatic
     @JvmOverloads
     fun spoolAppDeCachePath(managerPackage: String = activeManagerPackage): String =
-        "/data/user_de/0/$managerPackage/cache/$SPOOL_FILE_NAME"
+        "/data/user_de/$activeManagerUserId/$managerPackage/cache/$SPOOL_FILE_NAME"
 
     /**
      * App-owned internal CE cache spool path written by UID 0 (root) with matching app UID/GID
@@ -79,7 +84,11 @@ object SmartLogEngine {
     @JvmStatic
     @JvmOverloads
     fun spoolAppCeCachePath(managerPackage: String = activeManagerPackage): String =
-        "/data/data/$managerPackage/cache/$SPOOL_FILE_NAME"
+        if (activeManagerUserId == 0) {
+            "/data/data/$managerPackage/cache/$SPOOL_FILE_NAME"
+        } else {
+            "/data/user/$activeManagerUserId/$managerPackage/cache/$SPOOL_FILE_NAME"
+        }
 
     @JvmStatic
     val SPOOL_EXT_EMULATED_PATH: String
@@ -362,7 +371,7 @@ object SmartLogEngine {
             appendSnapshotToFile(File(SPOOL_TMP_PATH), snapshot)
             appendSnapshotToFile(File(SPOOL_SHELL_PATH), snapshot)
         }
-        // /sdcard is a symlink to /storage/emulated/0; writing both would duplicate the entry.
+        // Use the manager user’s emulated storage path directly.
         appendSnapshotToFile(File(spoolExtEmulatedPath()), snapshot)
         if (uid == 0) {
             appendSnapshotToFile(File(spoolAppDeCachePath()), snapshot, inheritParentOwnerAndSeContext = true)

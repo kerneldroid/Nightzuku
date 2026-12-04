@@ -27,7 +27,7 @@ data class DeviceUserEntry(
     val kind: String,
     val allowed: Boolean
 ) {
-    val isPrimary: Boolean get() = userId == 0 || kind == KIND_PRIMARY
+    val isPrimary: Boolean get() = kind == KIND_PRIMARY
     val isIsolated: Boolean get() = kind == KIND_ISOLATED_CONTAINER
     val isWorkProfile: Boolean get() = kind == KIND_WORK_PROFILE
 
@@ -128,7 +128,9 @@ object SecurityPolicyClient {
                 DeviceUserEntry(
                     userId = ids[i],
                     name = names.getOrElse(i) { "User ${ids[i]}" },
-                    kind = kinds.getOrElse(i) { DeviceUserEntry.KIND_SECONDARY_USER },
+                    kind = kinds.getOrElse(i) {
+                        if (ids[i] == 0) DeviceUserEntry.KIND_PRIMARY else DeviceUserEntry.KIND_SECONDARY_USER
+                    },
                     allowed = if (i < allowed.size) allowed[i] else (ids[i] == 0)
                 )
             }

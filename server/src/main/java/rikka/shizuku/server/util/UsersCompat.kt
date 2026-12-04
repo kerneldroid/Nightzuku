@@ -83,6 +83,13 @@ object UsersCompat {
         }
     }
 
+    fun getProfileParentId(userId: Int): Int? = runCatching {
+        val service = userManagerBinder.get() ?: return@runCatching null
+        val parent = IUserManager::class.java.getMethod("getProfileParent", Int::class.javaPrimitiveType)
+            .invoke(service, userId) as? UserInfo
+        parent?.id
+    }.getOrNull()
+
     @Synchronized
     fun invalidateActivityManager() {
         cachedActivityManager = null

@@ -15,6 +15,7 @@ import kerneldroid.nightzuku.util.PackageSignatureVerifier
 import rikka.hidden.compat.ActivityManagerApis
 import rikka.hidden.compat.PackageManagerApis
 import rikka.shizuku.ShizukuApiConstants
+import rikka.shizuku.common.util.PlatformUsers
 import rikka.shizuku.server.UserService
 import rikka.shizuku.server.util.IContentProviderUtils
 
@@ -142,7 +143,8 @@ object ServiceStarter {
             }
         }
 
-        if (!isLaunchTokenLive(launchToken)) {
+        val managerUserId = PlatformUsers.resolveManagerUserId()
+        if (managerUserId == null || !isLaunchTokenLive(launchToken, managerUserId)) {
             Log.w(TAG, "UserService launch token is not active, aborting")
             System.exit(1)
             return
@@ -165,7 +167,7 @@ object ServiceStarter {
         val service = result.first
         val token = result.second
 
-        if (!sendBinder(service, token, managerPackage)) {
+        if (!sendBinder(service, token, managerPackage, managerUserId)) {
             System.exit(1)
         }
 
@@ -208,14 +210,14 @@ object ServiceStarter {
         }
     }
 
-    private fun isLaunchTokenLive(token: String?): Boolean {
+    private fun isLaunchTokenLive(token: String?, managerUserId: Int): Boolean {
         if (token.isNullOrEmpty()) return false
         val authority = MANAGER_PROVIDER_AUTHORITY_BASE + NightProtocol.PROVIDER_SUFFIX
         val started = SystemClock.uptimeMillis()
         while (SystemClock.uptimeMillis() - started < LAUNCH_TOKEN_TIMEOUT_MS) {
             var provider: IContentProvider? = null
             try {
-                provider = ActivityManagerApis.getContentProviderExternal(authority, 0, null, authority)
+                provider = ActivityManagerApis.getContentProviderExternal(authority, managerUserId, null, authority)
                 if (provider != null) {
                     val reply = IContentProviderUtils.callCompat(
                         provider,
@@ -276,11 +278,11 @@ object ServiceStarter {
     private fun sendBinder(
         binder: IBinder,
         token: String,
-        managerPackage: String = DEFAULT_MANAGER_PACKAGE,
+        managerPackage: String,
+        userId: Int,
         retry: Boolean = true
     ): Boolean {
         val name = MANAGER_PROVIDER_AUTHORITY_BASE + NightProtocol.PROVIDER_SUFFIX
-        val userId = 0
         var provider: IContentProvider? = null
 
         try {
@@ -303,7 +305,7 @@ object ServiceStarter {
                     ActivityManagerApis.forceStopPackageNoThrow(managerPackage, userId)
                     Log.e(TAG, String.format("kill %s in user %d and try again", managerPackage, userId))
                     Thread.sleep(1000)
-                    return sendBinder(binder, token, managerPackage, false)
+                    return sendBinder(binder, token, managerPackage, userId, false)
                 }
                 return false
             }

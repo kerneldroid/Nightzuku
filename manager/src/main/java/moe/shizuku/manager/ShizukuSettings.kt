@@ -194,6 +194,7 @@ object ShizukuSettings {
 
     @JvmStatic
     fun isAdbTcpModeEnabled(): Boolean {
+        if (!EnvironmentUtils.supportsLegacyAdbTcp()) return false
         return getPreferences().getBoolean(ADB_TCP_MODE_ENABLED, false)
     }
 

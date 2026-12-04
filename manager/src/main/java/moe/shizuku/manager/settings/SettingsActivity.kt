@@ -717,21 +717,28 @@ class SettingsActivity : AppActivity() {
                                                         }
                                                     }
 
-                                                    val adbOptionsCount = if (adbTcpMode) 4 else 3
+                                                    val legacyTcpRows = when {
+                                                        !EnvironmentUtils.supportsLegacyAdbTcp() -> 0
+                                                        adbTcpMode -> 2
+                                                        else -> 1
+                                                    }
+                                                    val adbOptionsCount = legacyTcpRows + 2
                                                     SettingsSection(stringResource(R.string.settings_adb_options_section)) {
-                                                        SettingsSwitchItem(
-                                                            index = 0,
-                                                            count = adbOptionsCount,
-                                                            icon = R.drawable.ic_wadb_24,
-                                                            title = stringResource(R.string.settings_adb_tcp_mode_title),
-                                                            summary = stringResource(R.string.settings_adb_tcp_mode_summary, adbTcpPort),
-                                                            checked = adbTcpMode,
-                                                            onCheckedChange = { enabled ->
-                                                                ShizukuSettings.setAdbTcpModeEnabled(enabled)
-                                                                adbTcpMode = enabled
-                                                            }
-                                                        )
-                                                        if (adbTcpMode) {
+                                                        if (legacyTcpRows > 0) {
+                                                            SettingsSwitchItem(
+                                                                index = 0,
+                                                                count = adbOptionsCount,
+                                                                icon = R.drawable.ic_wadb_24,
+                                                                title = stringResource(R.string.settings_adb_tcp_mode_title),
+                                                                summary = stringResource(R.string.settings_adb_tcp_mode_summary, adbTcpPort),
+                                                                checked = adbTcpMode,
+                                                                onCheckedChange = { enabled ->
+                                                                    ShizukuSettings.setAdbTcpModeEnabled(enabled)
+                                                                    adbTcpMode = enabled
+                                                                }
+                                                            )
+                                                        }
+                                                        if (legacyTcpRows == 2) {
                                                             SettingsItem(
                                                                 index = 1,
                                                                 count = adbOptionsCount,
@@ -742,7 +749,7 @@ class SettingsActivity : AppActivity() {
                                                             )
                                                         }
                                                         SettingsSwitchItem(
-                                                            index = if (adbTcpMode) 2 else 1,
+                                                            index = legacyTcpRows,
                                                             count = adbOptionsCount,
                                                             icon = R.drawable.ic_wadb_24,
                                                             title = stringResource(R.string.settings_adb_disable_wifi_after_start_title),
@@ -754,7 +761,7 @@ class SettingsActivity : AppActivity() {
                                                             }
                                                         )
                                                         SettingsSwitchItem(
-                                                            index = if (adbTcpMode) 3 else 2,
+                                                            index = legacyTcpRows + 1,
                                                             count = adbOptionsCount,
                                                             icon = R.drawable.ic_adb_24dp,
                                                             title = stringResource(R.string.settings_adb_disable_usb_on_stop_title),

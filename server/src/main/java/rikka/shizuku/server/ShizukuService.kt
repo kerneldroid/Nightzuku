@@ -20,6 +20,7 @@ import android.os.Parcelable
 import android.os.RemoteException
 import android.os.ServiceManager
 import android.os.SystemClock
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -41,6 +42,7 @@ import rikka.parcelablelist.ParcelableListSlice
 import rikka.rish.RishConfig
 import rikka.shizuku.ShizukuApiConstants
 import rikka.shizuku.common.util.InstalledPackagesCompat
+import rikka.shizuku.common.util.PlatformUsers
 import rikka.shizuku.nightdog.NightDog
 import rikka.shizuku.server.util.Android17Compat
 import rikka.shizuku.server.util.ServerSmartLogCollector
@@ -53,7 +55,7 @@ import rikka.shizuku.server.util.UsersCompat
 class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, ShizukuConfigManager>() {
 
     private val mainHandler: Handler = Handler(Looper.myLooper()!!)
-    private val managerAppId: Int
+    private val managerUid: Int
     private val managerBaseline: PackageSignatureVerifier.Baseline
     val nightEndpoint: NightServiceEndpoint
     private var heartbeatRunnable: Runnable? = null
@@ -77,19 +79,12 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         HandlerUtil.setMainHandler(mainHandler)
 
         Service.LOGGER.i("starting server...")
-        HiddenApiIntrospector.exemptHiddenApis()
-        ServerSmartLogCollector.init()
-
-        waitSystemService("package")
-        ManagerIdentity.resolve()
-        ServerSmartLogCollector.ingestSpoolFiles()
         waitSystemService(Context.ACTIVITY_SERVICE)
-        waitSystemService(Context.USER_SERVICE)
         waitSystemService(Context.APP_OPS_SERVICE)
 
         val managerPi = getManagerPackageInfo()
         val foundAi = managerPi?.applicationInfo
-        if (managerPi == null || foundAi == null) {
+        if (managerPi == null || foundAi == null || UserHandleCompat.getUserId(foundAi.uid) != ManagerIdentity.userId) {
             ServerSmartLogCollector.recordServerError(
                 category = "MANAGER_LOOKUP_FAILED",
                 summary = "shizuku_server could not resolve manager PackageInfo/ApplicationInfo on startup",
@@ -97,7 +92,18 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
             )
             System.exit(ServerConstants.MANAGER_APP_NOT_FOUND)
         }
-        val snapshot = PackageSignatureVerifier.extractSnapshot(managerPi!!, 0)
+        // On headless devices provider discovery must identify the package this starter loaded.
+        // A provider belonging to another APK cannot become the manager baseline.
+        val matchesStarterApk = ManagerIdentity.userId == 0 || runCatching {
+            val classPath = System.getenv("CLASSPATH") ?: return@runCatching false
+            val managerPath = foundAi!!.sourceDir ?: return@runCatching false
+            File(classPath).canonicalFile == File(managerPath).canonicalFile
+        }.getOrDefault(false)
+        if (!matchesStarterApk) {
+            Service.LOGGER.e("The designated user's manager APK does not match the starter APK")
+            System.exit(ServerConstants.MANAGER_APP_NOT_FOUND)
+        }
+        val snapshot = PackageSignatureVerifier.extractSnapshot(managerPi!!, ManagerIdentity.userId)
         if (snapshot == null) {
             Service.LOGGER.e("Failed to extract cryptographic signature for manager app, exiting...")
             ServerSmartLogCollector.recordServerError(
@@ -110,7 +116,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         managerBaseline = PackageSignatureVerifier.Baseline.fromSnapshot(snapshot!!)
         val ai = foundAi!!
 
-        managerAppId = UserHandleCompat.getAppId(ai.uid)
+        managerUid = ai.uid
 
         clientManager.onClientDiedCallback = { uid, _, packageName ->
             handleClientProcessDied(uid, packageName)
@@ -215,6 +221,16 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         super.setSystemProperty(name, value)
     }
 
+    override fun enforceCallingPermission(func: String, callingUid: Int, rawCallingPid: Int) {
+        // An existing client record must not override the headless user boundary.
+        if (ManagerIdentity.userId != 0 && callingUid != OsUtils.getUid() &&
+            !configManager.isUserAllowed(UserHandleCompat.getUserId(callingUid))
+        ) {
+            throw SecurityException("Permission Denial: $func for a blocked Android user")
+        }
+        super.enforceCallingPermission(func, callingUid, rawCallingPid)
+    }
+
     override fun isCallerAllowedForUserService(callingUid: Int, callingPid: Int): Boolean {
         if (callingUid == OsUtils.getUid()) {
             return true
@@ -223,7 +239,9 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         if (isManager) {
             return true
         }
-        if (configManager.isAccessPaused()) {
+        if (configManager.isAccessPaused() ||
+            (ManagerIdentity.userId != 0 && !configManager.isUserAllowed(UserHandleCompat.getUserId(callingUid)))
+        ) {
             return false
         }
         if (!super.isCallerAllowedForUserService(callingUid, callingPid)) {
@@ -306,9 +324,9 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
             val pi = Android17Compat.getPackageInfoOrThrow(
                 ManagerIdentity.packageName,
                 PackageSignatureVerifier.signatureLookupFlags(),
-                0
+                ManagerIdentity.userId
             )
-            PackageSignatureVerifier.evaluatePackageInfo(pi, 0)
+            PackageSignatureVerifier.evaluatePackageInfo(pi, ManagerIdentity.userId)
         } catch (t: Throwable) {
             PackageSignatureVerifier.ProbeResult.LookupError(t)
         }
@@ -329,7 +347,8 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
                         }
                         is PackageSignatureVerifier.ProbeResult.Absent -> {
                             Service.LOGGER.w(
-                                "Manager app is still uninstalled in user 0 after %dms grace period (%s), exiting...",
+                                "Manager app is still uninstalled in user %d after %dms grace period (%s), exiting...",
+                                ManagerIdentity.userId,
                                 MANAGER_ABSENT_GRACE_MS,
                                 retryProbe.reason
                             )
@@ -351,7 +370,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
     }
 
     /**
-     * Verifies that the installed manager package in user 0 still matches the cryptographic
+     * Verifies that the installed manager package in its designated user still matches the cryptographic
      * signing baseline captured when `shizuku_server` started.
      *
      * Returns `true` if verified; exits immediately if the manager package was replaced with a
@@ -373,7 +392,8 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
             is PackageSignatureVerifier.ProbeResult.Absent -> {
                 if (allowGraceRetry) {
                     Service.LOGGER.w(
-                        "Manager app appears absent in user 0 (%s), re-verifying in %dms...",
+                        "Manager app appears absent in user %d (%s), re-verifying in %dms...",
+                        ManagerIdentity.userId,
                         probe.reason,
                         MANAGER_ABSENT_GRACE_MS
                     )
@@ -395,7 +415,8 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
                         }
                         is PackageSignatureVerifier.ProbeResult.Absent -> {
                             Service.LOGGER.w(
-                                "Manager app is still uninstalled in user 0 after %dms grace period (%s), exiting...",
+                                "Manager app is still uninstalled in user %d after %dms grace period (%s), exiting...",
+                                ManagerIdentity.userId,
                                 MANAGER_ABSENT_GRACE_MS,
                                 retryProbe.reason
                             )
@@ -409,7 +430,8 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
                     }
                 } else {
                     Service.LOGGER.w(
-                        "Manager app appears absent in user 0 (%s), scheduling %dms grace-period re-check",
+                        "Manager app appears absent in user %d (%s), scheduling %dms grace-period re-check",
+                        ManagerIdentity.userId,
                         probe.reason,
                         MANAGER_ABSENT_GRACE_MS
                     )
@@ -540,9 +562,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
     }
 
     override fun checkCallerManagerPermission(func: String, callingUid: Int, callingPid: Int): Boolean {
-        if (UserHandleCompat.getAppId(callingUid) != managerAppId ||
-            UserHandleCompat.getUserId(callingUid) != 0
-        ) {
+        if (callingUid != managerUid) {
             return false
         }
         return verifyManagerSignature()
@@ -640,8 +660,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         protocolVersion: Int
     ): ClientRecord? {
         val isManager = ManagerIdentity.packageName == packageName &&
-            UserHandleCompat.getUserId(callingUid) == 0 &&
-            verifyManagerSignature()
+            checkCallerManagerPermission("attachNightClient", callingUid, callingPid)
         if (!isManager && !configManager.isUserAllowed(UserHandleCompat.getUserId(callingUid))) {
             Service.LOGGER.w("Rejected attachNightClient from disallowed user %d (%s)", UserHandleCompat.getUserId(callingUid), packageName)
             return null
@@ -708,11 +727,13 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         }
 
         val isManager = ManagerIdentity.packageName == requestPackageName &&
-            UserHandleCompat.getUserId(callingUid) == 0 &&
-            verifyManagerSignature()
+            checkCallerManagerPermission("attachApplication", callingUid, callingPid)
+        // rish launched by the same authorized shell UID as the server already has that UID's
+        // privileges. Let it attach without admitting app UIDs from the headless system user.
+        val isServerUid = ManagerIdentity.userId != 0 && callingUid == OsUtils.getUid()
         if (!isManager) {
             val callingUserId = UserHandleCompat.getUserId(callingUid)
-            if (!configManager.isUserAllowed(callingUserId)) {
+            if (!isServerUid && !configManager.isUserAllowed(callingUserId)) {
                 Service.LOGGER.w("Rejected attachApplication from disallowed user %d (%s)", callingUserId, requestPackageName)
                 return
             }
@@ -748,7 +769,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         }
 
         if (!isManager) {
-            val allowed = !configManager.isAccessPaused() && (clientRecord?.allowed == true)
+            val allowed = !configManager.isAccessPaused() && (isServerUid || clientRecord?.allowed == true)
             val denied = !allowed && (configManager.find(callingUid)?.isDenied() == true)
             try {
                 LegacyParcelCodec.sendLegacyBindApplication(
@@ -851,16 +872,21 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
             false
         }
 
-        if (pi == null && !isWorkProfileUser) {
-            Service.LOGGER.w("Manager not found in non work profile user %d. Revoke permission", userId)
+        val promptUserId = if (isWorkProfileUser) ManagerIdentity.userId else userId
+        val promptUserAllowed = ManagerIdentity.userId == 0 || when {
+            isWorkProfileUser -> UsersCompat.getProfileParentId(userId) == ManagerIdentity.userId
+            else -> userId == ManagerIdentity.userId
+        }
+        if (!promptUserAllowed || (pi == null && !isWorkProfileUser)) {
+            Service.LOGGER.w("No eligible manager to display the permission prompt for user %d", userId)
             if (!nightEndpoint.notifyRequestPermissionResult(callingUid, callingPid, requestCode, false, 0)) {
                 clientRecord.dispatchRequestPermissionResult(requestCode, false)
             }
             return
         }
 
-        // Prevent hanging secondary-user clients when user 0 is in the background and cannot display the prompt
-        if (userId != 0 && !isWorkProfileUser && !UsersCompat.isUserForeground(userId)) {
+        // Avoid launching prompts for a background secondary user.
+        if (promptUserId != 0 && !UsersCompat.isUserForeground(promptUserId)) {
             Service.LOGGER.w("Cannot display permission confirmation for background secondary user %d", userId)
             if (!nightEndpoint.notifyRequestPermissionResult(callingUid, callingPid, requestCode, false, 0)) {
                 clientRecord.dispatchRequestPermissionResult(requestCode, false)
@@ -879,7 +905,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
             .putExtra("pid", callingPid)
             .putExtra("requestCode", requestCode)
             .putExtra("applicationInfo", ai)
-        ActivityManagerApis.startActivityNoThrow(intent, null, if (isWorkProfileUser) 0 else userId)
+        ActivityManagerApis.startActivityNoThrow(intent, null, promptUserId)
     }
 
     override fun dispatchPermissionConfirmationResult(requestUid: Int, requestPid: Int, requestCode: Int, data: Bundle?) {
@@ -1727,8 +1753,10 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
 
     fun sendBinderToManager() {
         if (!verifyManagerSignature()) return
-        for (userId in configManager.getAllowedUserIds()) {
-            if (userId != 0 && Android17Compat.getPackageInfo(ManagerIdentity.packageName, 0L, userId) == null) {
+        val owner = ManagerIdentity.userId
+        val recipients = if (owner == 0) configManager.getAllowedUserIds() else listOf(owner)
+        for (userId in recipients) {
+            if (userId != owner && Android17Compat.getPackageInfo(ManagerIdentity.packageName, 0L, userId) == null) {
                 continue
             }
             sendBinderToManager(this, nightEndpoint, userId)
@@ -1753,9 +1781,17 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         fun main(args: Array<String>) {
             DdmHandleAppName.setAppName("shizuku_server", 0)
             HiddenApiIntrospector.exemptHiddenApis()
-            ServerSmartLogCollector.init()
             RishConfig.setLibraryPath(System.getProperty("shizuku.library.path"))
 
+            waitSystemService(Context.USER_SERVICE)
+            waitSystemService("package")
+            val managerUserId = PlatformUsers.resolveManagerUserId() ?: run {
+                Service.LOGGER.e("Unable to resolve Android's designated manager user")
+                System.exit(ServerConstants.MANAGER_APP_NOT_FOUND)
+                return
+            }
+            ManagerIdentity.resolve(managerUserId)
+            ServerSmartLogCollector.init()
             Looper.prepareMainLooper()
             ShizukuService()
             Looper.loop()
@@ -1777,13 +1813,13 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
             return Android17Compat.getPackageInfo(
                 ManagerIdentity.packageName,
                 PackageSignatureVerifier.signatureLookupFlags(),
-                0
+                ManagerIdentity.userId
             )
         }
 
         @JvmStatic
         fun getManagerApplicationInfo(): ApplicationInfo? {
-            return Android17Compat.getApplicationInfo(ManagerIdentity.packageName, 0L, 0)
+            return Android17Compat.getApplicationInfo(ManagerIdentity.packageName, 0L, ManagerIdentity.userId)
         }
 
         @JvmStatic

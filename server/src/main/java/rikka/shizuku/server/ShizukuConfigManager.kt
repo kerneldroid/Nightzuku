@@ -433,11 +433,14 @@ class ShizukuConfigManager : ConfigManager() {
 
     @Synchronized
     fun isUserAllowed(userId: Int): Boolean {
-        if (userId == 0) return true
+        val owner = ManagerIdentity.userId
+        if (userId == owner) return true
+        if (userId <= 0) return false
         val userInfo = UsersCompat.getUserInfo(userId)
         val kind = if (userInfo != null) {
-            UserAccessPolicy.classify(userInfo)
+            UserAccessPolicy.classify(userInfo, owner)
         } else {
+            if (owner != 0) return false
             UserAccessPolicy.classify(userId, null, 0, null)
         }
         return UserAccessPolicy.isUserAllowed(userId, kind, config)
@@ -445,42 +448,34 @@ class ShizukuConfigManager : ConfigManager() {
 
     @Synchronized
     fun getAllowedUserIds(): List<Int> {
-        val users = runCatching {
-            UsersCompat.getUsers(excludePartial = true, excludeDying = true, excludePreCreated = true)
-        }.getOrNull()
-        if (users.isNullOrEmpty()) {
-            return listOf(0)
-        }
-        val allowed = LinkedHashSet<Int>()
+        val owner = ManagerIdentity.userId
+        val users = runCatching { UsersCompat.getUsers() }.getOrNull().orEmpty()
+        val allowed = linkedSetOf(owner)
         for (user in users) {
-            val kind = UserAccessPolicy.classify(user)
+            val kind = UserAccessPolicy.classify(user, owner)
             if (UserAccessPolicy.isUserAllowed(user.id, kind, config)) {
                 allowed.add(user.id)
             }
-        }
-        if (allowed.isEmpty()) {
-            allowed.add(0)
         }
         return allowed.toList()
     }
 
     @Synchronized
     fun getDeviceUsersSnapshot(): List<UserAccessPolicy.DeviceUserSnapshot> {
-        val users = runCatching {
-            UsersCompat.getUsers(excludePartial = true, excludeDying = true, excludePreCreated = true)
-        }.getOrNull()
-        if (users.isNullOrEmpty()) {
+        val owner = ManagerIdentity.userId
+        val users = runCatching { UsersCompat.getUsers() }.getOrNull().orEmpty()
+        if (users.isEmpty()) {
             return listOf(
                 UserAccessPolicy.DeviceUserSnapshot(
-                    userId = 0,
+                    userId = owner,
                     name = "Owner",
                     kind = UserAccessPolicy.ProfileKind.PRIMARY,
                     allowed = true
                 )
             )
         }
-        return users.sortedBy { it.id }.map { user ->
-            val kind = UserAccessPolicy.classify(user)
+        return users.filter { owner == 0 || it.id != 0 }.sortedBy { it.id }.map { user ->
+            val kind = UserAccessPolicy.classify(user, owner)
             val label = user.name?.takeIf { it.isNotBlank() } ?: "User ${user.id}"
             UserAccessPolicy.DeviceUserSnapshot(
                 userId = user.id,

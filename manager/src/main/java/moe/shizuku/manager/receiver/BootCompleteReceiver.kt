@@ -17,7 +17,6 @@ import moe.shizuku.manager.ShizukuSettings.LaunchMethod
 import moe.shizuku.manager.service.DirectBootStartService
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.utils.EnvironmentUtils
-import moe.shizuku.manager.utils.UserHandleCompat
 import rikka.shizuku.Shizuku
 
 class BootCompleteReceiver : BroadcastReceiver() {
@@ -30,7 +29,7 @@ class BootCompleteReceiver : BroadcastReceiver() {
             return
         }
 
-        if (UserHandleCompat.myUserId() > 0) return
+        if (!EnvironmentUtils.canStartServer(context)) return
         if (!ShizukuSettings.isStartOnBootEnabled()) return
 
         val currentBootCount = runCatching {

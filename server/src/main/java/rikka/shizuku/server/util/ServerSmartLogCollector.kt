@@ -9,6 +9,7 @@ import kerneldroid.nightzuku.util.HiddenApiIntrospector
 import kerneldroid.nightzuku.util.SmartLogEngine
 import kerneldroid.nightzuku.util.SmartLogEngine.SmartLogSnapshot
 import rikka.hidden.compat.ActivityManagerApis
+import rikka.shizuku.server.ManagerIdentity
 
 /**
  * Server-side Smart Log aggregator and QPR compatibility diagnostic recorder inside `shizuku_server`.
@@ -206,7 +207,7 @@ object ServerSmartLogCollector {
         val token: IBinder? = null
         var provider: IContentProvider? = null
         try {
-            provider = ActivityManagerApis.getContentProviderExternal(authority, 0, token, authority)
+            provider = ActivityManagerApis.getContentProviderExternal(authority, ManagerIdentity.userId, token, authority)
             if (provider == null || !provider.asBinder().pingBinder()) {
                 return
             }

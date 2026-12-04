@@ -19,6 +19,10 @@ object ManagerIdentity {
     var packageName: String = ServerConstants.MANAGER_APPLICATION_ID
         private set
 
+    @Volatile
+    var userId: Int = 0
+        private set
+
     val requestPermissionAction: String
         get() = "$packageName${ServerConstants.REQUEST_PERMISSION_ACTION_SUFFIX}"
 
@@ -27,12 +31,13 @@ object ManagerIdentity {
      * the authority is not visible (e.g. early startup or a legacy install).
      */
     @JvmStatic
-    fun resolve(): String {
-        val resolved = Android17Compat.resolveContentProvider(DISCOVERY_AUTHORITY, 0)
+    fun resolve(ownerUserId: Int): String {
+        userId = ownerUserId
+        val resolved = Android17Compat.resolveContentProvider(DISCOVERY_AUTHORITY, ownerUserId)
         if (!resolved.isNullOrBlank()) {
             packageName = resolved
         }
-        SmartLogEngine.setManagerPackage(packageName)
+        SmartLogEngine.setManagerPackage(packageName, ownerUserId)
         return packageName
     }
 }

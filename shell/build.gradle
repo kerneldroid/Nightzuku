@@ -62,6 +62,7 @@ registerShellDexCopyTask("debug")
 registerShellDexCopyTask("release")
 
 dependencies {
+    implementation project(':common')
     implementation libs.hidden.compat
     compileOnly libs.hidden.stub
 }

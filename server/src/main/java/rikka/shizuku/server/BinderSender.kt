@@ -203,7 +203,7 @@ object BinderSender {
                     ActivityManagerApis.checkPermission(ServerConstants.MANAGER_PERMISSION, pid, uid) == PackageManager.PERMISSION_GRANTED
                 }
 
-                if (granted && userId == 0 && !sentManager && service.verifyManagerSignature()) {
+                if (granted && !sentManager && service.checkCallerManagerPermission("sendBinderToManager", uid, pid)) {
                     ShizukuService.sendBinderToManager(service, night, userId)
                     sentManager = true
                 }

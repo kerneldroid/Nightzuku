@@ -42,15 +42,26 @@ pub fn manager_package() -> &'static str {
         .unwrap_or(DEFAULT_MANAGER_PACKAGE)
 }
 
+static MANAGER_USER: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+pub fn set_manager_user(user_id: i32) {
+    MANAGER_USER.store(user_id, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn manager_user() -> i32 {
+    MANAGER_USER.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn ext_emulated_path() -> String {
     format!(
-        "/storage/emulated/0/Android/data/{}/cache/nightzuku_smart.log",
+        "/storage/emulated/{}/Android/data/{}/cache/nightzuku_smart.log",
+        manager_user(),
         manager_package()
     )
 }
 
 fn app_de_cache_dir() -> String {
-    format!("/data/user_de/0/{}/cache", manager_package())
+    format!("/data/user_de/{}/{}/cache", manager_user(), manager_package())
 }
 
 fn app_de_cache_path() -> String {
@@ -58,7 +69,12 @@ fn app_de_cache_path() -> String {
 }
 
 fn app_ce_cache_dir() -> String {
-    format!("/data/data/{}/cache", manager_package())
+    let user = manager_user();
+    if user == 0 {
+        format!("/data/data/{}/cache", manager_package())
+    } else {
+        format!("/data/user/{}/{}/cache", user, manager_package())
+    }
 }
 
 fn app_ce_cache_path() -> String {
@@ -256,6 +272,11 @@ fn push_snapshot_to_manager_provider(payload: &str) {
         return;
     };
 
+    let user_id = manager_user();
+    let Ok(user_arg) = CString::new(user_id.to_string()) else {
+        return;
+    };
+
     // Double-fork so the caller does not have to wait for `content call` and no zombie is left behind
     let pid = unsafe { libc::fork() };
     if pid < 0 {
@@ -275,9 +296,11 @@ fn push_snapshot_to_manager_provider(payload: &str) {
                         libc::close(dev_null);
                     }
                 }
-                let argv: [*const libc::c_char; 9] = [
+                let argv: [*const libc::c_char; 11] = [
                     c"/system/bin/content".as_ptr(),
                     c"call".as_ptr(),
+                    c"--user".as_ptr(),
+                    user_arg.as_ptr(),
                     c"--uri".as_ptr(),
                     c"content://kerneldroid.nightzuku.shizuku".as_ptr(),
                     c"--method".as_ptr(),
