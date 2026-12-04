@@ -404,6 +404,7 @@ With %1$s, in any terminal app, you can connect to and interact with the shell r
     <string name="control_request_allow">Allow</string>
     <string name="control_key_label_hint">Key name (e.g. Tasker)</string>
     <string name="control_key_package_hint">Package (optional)</string>
+    <string name="control_key_package_unverified">Install the app and enter its exact package name.</string>
     <string name="control_key_hmac_only_label">HMAC-SHA256 only</string>
     <string name="control_create_button">Create</string>
     <string name="control_issued_title">Key generated</string>

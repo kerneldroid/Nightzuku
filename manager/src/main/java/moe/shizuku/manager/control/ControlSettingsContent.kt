@@ -242,8 +242,7 @@ fun ControlSettingsContent() {
         CreateControlKeyDialog(
             globalRequireHmac = config.requireHmacForIntents,
             onDismiss = { showCreateDialog = false },
-            onCreate = { label, pkg, scopes, hmacOnly ->
-                val cert = pkg?.let { ControlCrypto.getSigningCertSha256(context, it) }
+            onCreate = { label, pkg, cert, scopes, hmacOnly ->
                 val issued = ControlPolicyStore.createClient(
                     context = context,
                     label = label,
@@ -308,10 +307,12 @@ fun ControlSettingsContent() {
 private fun CreateControlKeyDialog(
     globalRequireHmac: Boolean,
     onDismiss: () -> Unit,
-    onCreate: (label: String, packageName: String?, scopes: Set<String>, hmacOnly: Boolean) -> Unit
+    onCreate: (label: String, packageName: String?, certSha256: String?, scopes: Set<String>, hmacOnly: Boolean) -> Unit
 ) {
+    val context = LocalContext.current
     var label by remember { mutableStateOf("") }
     var packageName by remember { mutableStateOf("") }
+    var packageError by remember { mutableStateOf(false) }
     var selectedScopes by remember { mutableStateOf(ControlProtocol.DEFAULT_SCOPES) }
     var hmacOnly by remember { mutableStateOf(globalRequireHmac) }
 
@@ -334,8 +335,15 @@ private fun CreateControlKeyDialog(
                 )
                 OutlinedTextField(
                     value = packageName,
-                    onValueChange = { packageName = it },
+                    onValueChange = {
+                        packageName = it
+                        packageError = false
+                    },
                     label = { Text(stringResource(R.string.control_key_package_hint)) },
+                    isError = packageError,
+                    supportingText = if (packageError) {
+                        { Text(stringResource(R.string.control_key_package_unverified)) }
+                    } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -378,12 +386,13 @@ private fun CreateControlKeyDialog(
             Button(
                 enabled = label.isNotBlank() && selectedScopes.isNotEmpty(),
                 onClick = {
-                    onCreate(
-                        label.trim(),
-                        packageName.trim().takeIf { it.isNotEmpty() },
-                        selectedScopes,
-                        hmacOnly
-                    )
+                    val pkg = packageName.trim().takeIf { it.isNotEmpty() }
+                    val cert = pkg?.let { ControlCrypto.getSigningCertSha256(context, it) }
+                    if (pkg != null && cert == null) {
+                        packageError = true
+                    } else {
+                        onCreate(label.trim(), pkg, cert, selectedScopes, hmacOnly)
+                    }
                 }
             ) {
                 Text(stringResource(R.string.control_create_button))
@@ -586,7 +595,7 @@ private fun ProtocolReferenceDialog(
         Optional extras: mode (auto|root|adb), pause_nightdog (boolean)
 
         HMAC-SHA256 Signing:
-        Extras: key_id, timestamp (epoch sec), nonce (>=8 chars), signature (hex)
+        Extras: key_id, timestamp (epoch sec), nonce (8–128 characters), signature (hex)
         Payload: "<command>|<timestamp>|<nonce>|<mode>"
         """.trimIndent()
     }

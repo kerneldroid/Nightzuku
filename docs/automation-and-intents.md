@@ -25,9 +25,9 @@ Nightzuku provides two control transports:
 | Key storage | Per-client 256-bit secrets are encrypted at rest with Android Keystore AES-256-GCM and paired with SHA-256 verifiers. Raw secrets are shown once at creation/rotation. |
 | Scopes | Every grant/key is restricted to explicit scopes: `start`, `stop`, `restart`, `status`, `nightdog`. |
 | Constant-time checks | All HMAC digests, key verifiers, and signing-cert digests use `MessageDigest.isEqual`. |
-| Replay protection | Provider challenges expire after `30 s` and are single-use. Intent nonces (min 8 chars) are tracked in a replay cache across the `±60 s` timestamp window. |
+| Replay protection | Provider challenges expire after `30 s` and are single-use. Intent nonces (8–128 characters) are tracked for the full lifetime of the signed request. New signed requests are temporarily rate-limited when the replay cache is full. |
 | Brute-force lockout | `5` consecutive authentication failures within `5 min` lock the caller/key bucket with exponential backoff (`60 s` up to `15 min`). |
-| Reload | Tapping **Reload** in Settings re-reads policy and keys, re-syncs the receiver component state, and clears transient nonces and lockouts. |
+| Reload | Tapping **Reload** in Settings re-reads policy and keys, re-syncs the receiver, and clears pending provider challenges and lockouts. Consumed intent nonces keep their expiration times. |
 
 ## Commands and scopes
 
@@ -89,7 +89,7 @@ Action: `kerneldroid.nightzuku.action.CONTROL`
 Component: `kerneldroid.nightzuku/moe.shizuku.manager.control.NightControlReceiver`
 
 **HMAC-SHA256 mode (default):**
-- Extras: `command`, `mode` (optional, default `auto`), `key_id`, `timestamp` (epoch seconds), `nonce` (unique, `≥ 8` chars), `signature`.
+- Extras: `command`, `mode` (optional, default `auto`), `key_id`, `timestamp` (epoch seconds), `nonce` (unique, 8–128 characters), `signature`.
 - Canonical payload: `"${command.lowercase()}|$timestamp|$nonce|${mode.lowercase()}"`.
 
 **Scoped key mode (for simple automation tools):**

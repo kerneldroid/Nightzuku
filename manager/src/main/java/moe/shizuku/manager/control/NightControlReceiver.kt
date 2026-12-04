@@ -29,8 +29,7 @@ class NightControlReceiver : BroadcastReceiver() {
         ShizukuSettings.initialize(context)
         ControlPolicyStore.initialize(context)
 
-        val config = ControlPolicyStore.currentConfig
-        val clients = ControlPolicyStore.currentClients
+        val (config, clients) = ControlPolicyStore.snapshot.value
 
         val command = intent.getStringExtra(ControlProtocol.EXTRA_COMMAND)?.trim().orEmpty()
         val mode = ControlProtocol.normalizeMode(intent.getStringExtra(ControlProtocol.EXTRA_MODE))

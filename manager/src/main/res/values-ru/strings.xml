@@ -393,6 +393,7 @@
     <string name="control_request_allow">Разрешить</string>
     <string name="control_key_label_hint">Название (напр. Tasker)</string>
     <string name="control_key_package_hint">Пакет (необязательно)</string>
+    <string name="control_key_package_unverified">Установите приложение и укажите точное имя его пакета.</string>
     <string name="control_key_hmac_only_label">Только HMAC-SHA256</string>
     <string name="control_create_button">Создать</string>
     <string name="control_issued_title">Ключ создан</string>

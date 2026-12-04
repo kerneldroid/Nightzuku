@@ -398,6 +398,7 @@
     <string name="control_request_allow">Дозволити</string>
     <string name="control_key_label_hint">Назва ключа (напр. Tasker)</string>
     <string name="control_key_package_hint">Пакет (необов’язково)</string>
+    <string name="control_key_package_unverified">Встановіть застосунок і введіть точну назву його пакета.</string>
     <string name="control_key_hmac_only_label">Лише HMAC-SHA256</string>
     <string name="control_create_button">Створити</string>
     <string name="control_issued_title">Ключ згенеровано</string>

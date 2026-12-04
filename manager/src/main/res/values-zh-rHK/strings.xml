@@ -361,6 +361,7 @@
     <string name="control_request_allow">允許</string>
     <string name="control_key_label_hint">金鑰名稱（例如 Tasker）</string>
     <string name="control_key_package_hint">套件名稱（選填）</string>
+    <string name="control_key_package_unverified">請安裝該應用程式並輸入其確切的套件名稱。</string>
     <string name="control_key_hmac_only_label">僅限 HMAC-SHA256</string>
     <string name="control_create_button">建立</string>
     <string name="control_issued_title">已產生金鑰</string>

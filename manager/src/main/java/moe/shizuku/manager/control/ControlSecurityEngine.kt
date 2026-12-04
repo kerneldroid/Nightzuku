@@ -42,10 +42,10 @@ object ControlSecurityEngine {
     const val MAX_LOCKOUT_MS = 15 * 60_000L
     private const val MAX_CHALLENGES = 64
     private const val MAX_REPLAY_NONCES = 512
+    private const val MAX_FAILURE_BUCKETS = 512
 
     private data class PendingChallenge(
         val callerKey: String,
-        val nonce: String,
         val expiresAtMs: Long
     )
 
@@ -59,12 +59,12 @@ object ControlSecurityEngine {
     private val lock = Any()
     private val challenges = LinkedHashMap<String, PendingChallenge>()
     private val replayNonces = LinkedHashMap<String, Long>()
-    private val failureBuckets = HashMap<String, FailureBucket>()
+    private val failureBuckets = LinkedHashMap<String, FailureBucket>()
 
-    fun resetTransientState() {
+    fun resetTransientState(clearReplayNonces: Boolean = false) {
         synchronized(lock) {
             challenges.clear()
-            replayNonces.clear()
+            if (clearReplayNonces) replayNonces.clear()
             failureBuckets.clear()
         }
     }
@@ -80,7 +80,7 @@ object ControlSecurityEngine {
             pruneChallengesLocked(nowMs)
             val nonce = ControlCrypto.generateNonce()
             val expiresAt = nowMs + CHALLENGE_TTL_MS
-            challenges[nonce] = PendingChallenge(callerKey, nonce, expiresAt)
+            challenges[nonce] = PendingChallenge(callerKey, expiresAt)
             if (challenges.size > MAX_CHALLENGES) {
                 val oldestKey = challenges.keys.firstOrNull()
                 if (oldestKey != null) challenges.remove(oldestKey)
@@ -93,9 +93,10 @@ object ControlSecurityEngine {
         if (nonce.isBlank()) return false
         synchronized(lock) {
             pruneChallengesLocked(nowMs)
-            val entry = challenges.remove(nonce) ?: return false
-            if (entry.expiresAtMs < nowMs) return false
-            return ControlCrypto.constantTimeEquals(entry.callerKey, callerKey)
+            val entry = challenges[nonce] ?: return false
+            if (!ControlCrypto.constantTimeEquals(entry.callerKey, callerKey)) return false
+            challenges.remove(nonce)
+            return true
         }
     }
 
@@ -133,7 +134,7 @@ object ControlSecurityEngine {
         val requiredScopes = ControlProtocol.requiredScopesFor(command)
             ?: return AuthDecision.Denied(
                 code = ControlProtocol.CODE_INVALID_COMMAND,
-                message = "Unknown command: $command",
+                message = "Unknown control command",
                 callerLabel = callerLabel
             )
 
@@ -185,15 +186,13 @@ object ControlSecurityEngine {
                     callerLabel = callerLabel
                 )
             }
-            if (!client.certSha256.isNullOrBlank()) {
-                if (!ControlCrypto.constantTimeEquals(client.certSha256, callerCertSha256)) {
-                    recordFailure(bucketKey, nowMs)
-                    return AuthDecision.Denied(
-                        code = ControlProtocol.CODE_SIGNATURE_MISMATCH,
-                        message = "APK signing certificate digest does not match pinned grant",
-                        callerLabel = callerLabel
-                    )
-                }
+            if (!ControlCrypto.constantTimeEquals(client.certSha256, callerCertSha256)) {
+                recordFailure(bucketKey, nowMs)
+                return AuthDecision.Denied(
+                    code = ControlProtocol.CODE_SIGNATURE_MISMATCH,
+                    message = "APK signing certificate digest does not match pinned grant",
+                    callerLabel = callerLabel
+                )
             }
         } else {
             // Unbound profile calling via Provider MUST prove possession of its secret via challenge-response HMAC
@@ -269,9 +268,7 @@ object ControlSecurityEngine {
         nowMs: Long = System.currentTimeMillis(),
         enforceStrictSenderOnUnknown: Boolean = false
     ): AuthDecision {
-        val initialLabel = keyId?.takeIf { it.isNotBlank() }
-            ?: sentFromPackage?.takeIf { it.isNotBlank() }
-            ?: "intent_anonymous"
+        val initialLabel = sentFromPackage ?: "intent_anonymous"
 
         if (!config.enabled) {
             return AuthDecision.Denied(
@@ -292,13 +289,12 @@ object ControlSecurityEngine {
         val requiredScopes = ControlProtocol.requiredScopesFor(command)
             ?: return AuthDecision.Denied(
                 code = ControlProtocol.CODE_INVALID_COMMAND,
-                message = "Unknown command: $command",
+                message = "Unknown control command",
                 callerLabel = initialLabel
             )
 
-        val bucketKey = keyId?.takeIf { it.isNotBlank() }
-            ?: sentFromPackage?.takeIf { it.isNotBlank() }
-            ?: "intent_global"
+        val namedClient = keyId?.takeIf { it.isNotBlank() }?.let { id -> clients.firstOrNull { it.keyId == id } }
+        val bucketKey = namedClient?.keyId ?: sentFromPackage ?: "intent_global"
 
         if (isBucketLocked(bucketKey, nowMs)) {
             return AuthDecision.Denied(
@@ -308,7 +304,7 @@ object ControlSecurityEngine {
             )
         }
 
-        val client = resolveIntentClient(clients, keyId, rawKey) ?: run {
+        val client = (if (keyId.isNullOrBlank()) resolveIntentClient(clients, rawKey) else namedClient) ?: run {
             recordFailure(bucketKey, nowMs)
             return AuthDecision.Denied(
                 code = ControlProtocol.CODE_KEY_NOT_FOUND,
@@ -346,9 +342,7 @@ object ControlSecurityEngine {
                         callerLabel = callerLabel
                     )
                 }
-                if (!client.certSha256.isNullOrBlank() &&
-                    !ControlCrypto.constantTimeEquals(client.certSha256, sentFromCertSha256)
-                ) {
+                if (!ControlCrypto.constantTimeEquals(client.certSha256, sentFromCertSha256)) {
                     recordFailure(client.keyId, nowMs)
                     return AuthDecision.Denied(
                         code = ControlProtocol.CODE_SIGNATURE_MISMATCH,
@@ -386,11 +380,11 @@ object ControlSecurityEngine {
                 )
             }
             val intentNonce = nonce?.trim().orEmpty()
-            if (intentNonce.length < 8) {
+            if (intentNonce.length !in 8..128) {
                 recordFailure(client.keyId, nowMs)
                 return AuthDecision.Denied(
                     code = ControlProtocol.CODE_REPLAY_DETECTED,
-                    message = "Missing or too-short nonce (min 8 chars)",
+                    message = "Nonce must contain 8 to 128 characters",
                     callerLabel = callerLabel
                 )
             }
@@ -403,13 +397,22 @@ object ControlSecurityEngine {
                     callerLabel = callerLabel
                 )
             }
-            if (!registerReplayNonce("${client.keyId}:$intentNonce", nowMs)) {
-                recordFailure(client.keyId, nowMs)
-                return AuthDecision.Denied(
-                    code = ControlProtocol.CODE_REPLAY_DETECTED,
-                    message = "Replay detected: nonce already consumed",
+            val expiresAtMs = (ts + TIMESTAMP_WINDOW_SEC + 1) * 1000L
+            when (registerReplayNonce("${client.keyId}:$intentNonce", nowMs, expiresAtMs)) {
+                NonceResult.ACCEPTED -> Unit
+                NonceResult.FULL -> return AuthDecision.Denied(
+                    code = ControlProtocol.CODE_RATE_LIMITED,
+                    message = "Too many recent signed intents; try again shortly",
                     callerLabel = callerLabel
                 )
+                NonceResult.REPLAY -> {
+                    recordFailure(client.keyId, nowMs)
+                    return AuthDecision.Denied(
+                        code = ControlProtocol.CODE_REPLAY_DETECTED,
+                        message = "Replay detected: nonce already consumed",
+                        callerLabel = callerLabel
+                    )
+                }
             }
         } else if (!rawKey.isNullOrBlank()) {
             if (config.requireHmacForIntents || client.hmacOnly) {
@@ -460,12 +463,8 @@ object ControlSecurityEngine {
 
     private fun resolveIntentClient(
         clients: List<ControlClient>,
-        keyId: String?,
         rawKey: String?
     ): ControlClient? {
-        if (!keyId.isNullOrBlank()) {
-            return clients.firstOrNull { it.keyId == keyId }
-        }
         if (rawKey.isNullOrBlank()) return null
         val candidateHash = ControlCrypto.sha256Hex(rawKey)
         var matched: ControlClient? = null
@@ -478,24 +477,25 @@ object ControlSecurityEngine {
         return matched
     }
 
-    private fun registerReplayNonce(compositeKey: String, nowMs: Long): Boolean {
+    private enum class NonceResult { ACCEPTED, REPLAY, FULL }
+
+    private fun registerReplayNonce(compositeKey: String, nowMs: Long, expiresAtMs: Long): NonceResult {
         synchronized(lock) {
             pruneReplayNoncesLocked(nowMs)
-            if (replayNonces.containsKey(compositeKey)) {
-                return false
-            }
-            replayNonces[compositeKey] = nowMs + (TIMESTAMP_WINDOW_SEC * 2 * 1000L)
-            if (replayNonces.size > MAX_REPLAY_NONCES) {
-                val oldest = replayNonces.keys.firstOrNull()
-                if (oldest != null) replayNonces.remove(oldest)
-            }
-            return true
+            if (replayNonces.containsKey(compositeKey)) return NonceResult.REPLAY
+            if (replayNonces.size >= MAX_REPLAY_NONCES) return NonceResult.FULL
+            replayNonces[compositeKey] = expiresAtMs
+            return NonceResult.ACCEPTED
         }
     }
 
     private fun recordFailure(bucketKey: String, nowMs: Long) {
         synchronized(lock) {
-            val bucket = failureBuckets.getOrPut(bucketKey) { FailureBucket(windowStartMs = nowMs) }
+            val bucket = failureBuckets.remove(bucketKey) ?: FailureBucket(windowStartMs = nowMs)
+            if (failureBuckets.size >= MAX_FAILURE_BUCKETS) {
+                failureBuckets.remove(failureBuckets.keys.first())
+            }
+            failureBuckets[bucketKey] = bucket
             if (nowMs - bucket.windowStartMs > FAILURE_WINDOW_MS) {
                 bucket.failureCount = 0
                 bucket.windowStartMs = nowMs
@@ -530,7 +530,7 @@ object ControlSecurityEngine {
     private fun pruneReplayNoncesLocked(nowMs: Long) {
         val it = replayNonces.entries.iterator()
         while (it.hasNext()) {
-            if (it.next().value < nowMs) {
+            if (it.next().value <= nowMs) {
                 it.remove()
             }
         }

@@ -105,7 +105,7 @@ class ControlSystemTest {
     fun tearDown() {
         ControlCommandExecutor.setRuntimeForTesting(null)
         ControlCrypto.setCipherForTesting(null)
-        ControlSecurityEngine.resetTransientState()
+        ControlSecurityEngine.resetTransientState(clearReplayNonces = true)
     }
 
     @Test
@@ -234,7 +234,8 @@ class ControlSystemTest {
         )
         assertTrue(allowed is AuthDecision.Allowed)
 
-        // 3. Exact replay rejected
+        // 3. Exact replay rejected even after the policy is reloaded
+        ControlPolicyStore.reload(context)
         val replay = ControlSecurityEngine.verifyIntentCall(
             config = config,
             clients = clients,
@@ -427,6 +428,7 @@ class ControlSystemTest {
 
         // 3. Challenge-response HMAC succeeds once, then rejects reuse
         val challenge = ControlSecurityEngine.issueChallenge("com.example.recorder", nowMs)
+        assertFalse(ControlSecurityEngine.consumeChallenge("com.example.other", challenge.nonce, nowMs))
         val ts = nowMs / 1000L
         val sig = ControlCrypto.hmacSha256Hex(
             issued.rawSecret!!,
@@ -584,6 +586,60 @@ class ControlSystemTest {
         )
         assertTrue(decision is AuthDecision.Denied)
         assertEquals(ControlProtocol.CODE_TIMESTAMP_SKEW, (decision as AuthDecision.Denied).code)
+    }
+
+    @Test
+    fun `provider requires a signing pin on existing package-bound grants`() {
+        val client = ControlClient(
+            keyId = "test-key",
+            label = "Existing grant",
+            packageName = "com.example.client",
+            scopes = setOf(ControlProtocol.SCOPE_STATUS)
+        )
+        val result = ControlSecurityEngine.verifyProviderCall(
+            config = ControlConfig(enabled = true),
+            clients = listOf(client),
+            callingUid = 10123,
+            callingPackage = client.packageName,
+            callerCertSha256 = "a".repeat(64),
+            command = ControlProtocol.CMD_STATUS,
+            mode = null,
+            keyId = null,
+            nonce = null,
+            timestampSec = null,
+            signatureHex = null
+        )
+        assertEquals(ControlProtocol.CODE_SIGNATURE_MISMATCH, (result as AuthDecision.Denied).code)
+    }
+
+    @Test
+    fun `signed intent limit preserves consumed nonces until they expire`() {
+        val config = ControlConfig(enabled = true)
+        val issued = ControlPolicyStore.createClient(
+            context = context,
+            label = "Automation client",
+            scopes = setOf(ControlProtocol.SCOPE_STATUS),
+            issueSecret = true
+        )
+        val nowMs = 1_750_000_000_500L
+        fun verify(index: Int, timestampSec: Long, receivedAt: Long = nowMs): AuthDecision {
+            val nonce = "request-$index"
+            val signature = ControlCrypto.hmacSha256Hex(
+                requireNotNull(issued.rawSecret),
+                ControlCrypto.canonicalPayload(ControlProtocol.CMD_STATUS, timestampSec, nonce)
+            )
+            return ControlSecurityEngine.verifyIntentCall(
+                config, listOf(issued.client), null, null, ControlProtocol.CMD_STATUS, null,
+                issued.client.keyId, null, timestampSec, nonce, signature, nowMs = receivedAt
+            )
+        }
+        val timestampSec = nowMs / 1000L + ControlSecurityEngine.TIMESTAMP_WINDOW_SEC
+        repeat(512) { assertTrue(verify(it, timestampSec) is AuthDecision.Allowed) }
+        assertEquals(ControlProtocol.CODE_RATE_LIMITED, (verify(512, timestampSec) as AuthDecision.Denied).code)
+        val lastValidMs = (timestampSec + ControlSecurityEngine.TIMESTAMP_WINDOW_SEC + 1) * 1000L - 1
+        assertEquals(ControlProtocol.CODE_REPLAY_DETECTED, (verify(0, timestampSec, lastValidMs) as AuthDecision.Denied).code)
+        val expiredAt = lastValidMs + 1
+        assertTrue(verify(512, expiredAt / 1000L, expiredAt) is AuthDecision.Allowed)
     }
 
     @Test

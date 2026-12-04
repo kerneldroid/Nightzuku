@@ -106,8 +106,8 @@ object ControlPolicyStore {
 
     /**
      * Reloads configuration and authorized clients from persistent storage, re-synchronizes the
-     * manifest [NightControlReceiver] component enabled state, and clears transient security
-     * caches (pending challenges, replay nonces, and rate-limit lockouts).
+     * manifest [NightControlReceiver] component enabled state, and resets pending challenges
+     * and rate-limit lockouts. Consumed intent nonces remain valid until their replay window ends.
      */
     @JvmStatic
     fun reload(context: Context): ControlSnapshot {
@@ -149,6 +149,7 @@ object ControlPolicyStore {
             val normalizedScopes = scopes.filterTo(LinkedHashSet()) { it in ControlProtocol.ALL_SCOPES }
             val normalizedPkg = packageName?.trim()?.takeIf { it.isNotEmpty() }
             val normalizedCert = certSha256?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            require(normalizedPkg == null || normalizedCert != null) { "Package-bound grants require a signing certificate" }
 
             val rawSecret = if (issueSecret) ControlCrypto.generateSecretKey() else null
             val encryptedSecret = rawSecret?.let { ControlCrypto.encryptSecret(it) }
@@ -161,16 +162,17 @@ object ControlPolicyStore {
             }
 
             val client = if (existing != null) {
+                val sameSigner = existing.certSha256 == normalizedCert
                 existing.copy(
                     label = label.trim().ifEmpty { existing.label },
-                    certSha256 = normalizedCert ?: existing.certSha256,
+                    certSha256 = normalizedCert,
                     scopes = normalizedScopes,
                     enabled = true,
                     hmacOnly = hmacOnly,
                     providerAllowed = providerAllowed,
                     intentAllowed = intentAllowed,
-                    encryptedSecret = encryptedSecret ?: existing.encryptedSecret,
-                    secretHash = secretHash ?: existing.secretHash
+                    encryptedSecret = encryptedSecret ?: existing.encryptedSecret.takeIf { sameSigner },
+                    secretHash = secretHash ?: existing.secretHash.takeIf { sameSigner }
                 )
             } else {
                 ControlClient(
@@ -281,8 +283,8 @@ object ControlPolicyStore {
             val entry = ControlAuditEntry(
                 timestampMs = nowMs,
                 transport = transport,
-                caller = caller.ifBlank { "unknown" },
-                command = command.ifBlank { "-" },
+                caller = caller.take(128).ifBlank { "unknown" },
+                command = command.take(128).ifBlank { "-" },
                 ok = ok,
                 code = code
             )
@@ -304,7 +306,7 @@ object ControlPolicyStore {
         synchronized(lock) {
             prefs = openPreferences(context)
             prefs?.edit()?.clear()?.commit()
-            ControlSecurityEngine.resetTransientState()
+            ControlSecurityEngine.resetTransientState(clearReplayNonces = true)
             _snapshot.value = ControlSnapshot()
         }
     }

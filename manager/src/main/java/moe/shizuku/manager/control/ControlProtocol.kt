@@ -156,7 +156,7 @@ object ControlProtocol {
         putString(RESP_CODE, code)
         putString(RESP_MESSAGE, message)
         if (command.isNotEmpty()) {
-            putString(RESP_COMMAND, command)
+            putString(RESP_COMMAND, command.take(128))
         }
         putLong(RESP_TIMESTAMP, System.currentTimeMillis() / 1000L)
     }

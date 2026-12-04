@@ -40,8 +40,7 @@ class NightControlProvider : ContentProvider() {
         val callingUid = Binder.getCallingUid()
         val verifiedPkg = resolveVerifiedCallingPackage(ctx, callingUid, callingPackage)
         val callerCert = verifiedPkg?.let { ControlCrypto.getSigningCertSha256(ctx, it) }
-        val config = ControlPolicyStore.currentConfig
-        val clients = ControlPolicyStore.currentClients
+        val (config, clients) = ControlPolicyStore.snapshot.value
 
         return when (method) {
             ControlProtocol.METHOD_DESCRIBE -> handleDescribe(config, clients, callingUid, verifiedPkg, callerCert)
@@ -73,7 +72,7 @@ class NightControlProvider : ContentProvider() {
             }
             else -> ControlProtocol.errorBundle(
                 ControlProtocol.CODE_INVALID_COMMAND,
-                "Unsupported provider method: $method"
+                "Unsupported provider method"
             )
         }
     }
@@ -91,10 +90,7 @@ class NightControlProvider : ContentProvider() {
         } else {
             null
         }
-        val certMatches = client != null && (
-            client.certSha256.isNullOrBlank() ||
-                ControlCrypto.constantTimeEquals(client.certSha256, callerCert)
-            )
+        val certMatches = ControlCrypto.constantTimeEquals(client?.certSha256, callerCert)
         val authorized = isPrivileged || (client != null && client.enabled && client.providerAllowed && certMatches)
         val scopes = when {
             isPrivileged -> ArrayList(ControlProtocol.ALL_SCOPES)

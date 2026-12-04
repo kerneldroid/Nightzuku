@@ -362,6 +362,7 @@
     <string name="control_request_allow">允许</string>
     <string name="control_key_label_hint">密钥名称（如 Tasker）</string>
     <string name="control_key_package_hint">包名（可选）</string>
+    <string name="control_key_package_unverified">请安装该应用并输入其准确的软件包名称。</string>
     <string name="control_key_hmac_only_label">仅限 HMAC-SHA256</string>
     <string name="control_create_button">创建</string>
     <string name="control_issued_title">密钥已生成</string>
