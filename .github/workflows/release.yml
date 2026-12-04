@@ -48,21 +48,22 @@ jobs:
             exit 1
           fi
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: 'recursive'
+          persist-credentials: false
           fetch-depth: 0
       - name: Setup Java
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: 'temurin'
           java-version: '21'
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
       - name: Cache Rust
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
       - name: Install cargo-ndk
@@ -74,6 +75,7 @@ jobs:
           KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
           KEYSTORE_ALIAS_PASSWORD: ${{ secrets.KEYSTORE_ALIAS_PASSWORD }}
         run: |
+          umask 077
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEYSTORE_ALIAS" ] || [ -z "$KEYSTORE_ALIAS_PASSWORD" ]; then
             echo "::error::Signing secrets are not configured; refusing to build an unsigned release."
             exit 1
@@ -93,7 +95,7 @@ jobs:
             "build-tools;37.0.0" \
             "ndk;29.0.14206865"
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
         with:
           dependency-graph: generate-and-submit
           build-scan-publish: true
@@ -139,13 +141,15 @@ jobs:
         run: |
           cp out/apk/*-release.apk "dist/nightzuku-${GITHUB_REF_NAME}-stealth-$STEALTH_ID.apk"
       - name: Checkout compatibility stub
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: kerneldroid/nightzuku-stub
           path: stub
-          ref: main
+          ref: 3fb868fbc16ec8e795e5157d23c37ea3d275c0a9
+          persist-credentials: false
       - name: Configure stub signing
         run: |
+          umask 077
           {
             printf 'KEYSTORE_FILE=../key.jks\n'
             printf 'KEYSTORE_PASSWORD=%s\n' "$KEYSTORE_PASSWORD"
@@ -162,6 +166,9 @@ jobs:
             -Pstub.versionCode=${{ github.run_number }} \
             -Pstub.versionName="${GITHUB_REF_NAME#v}"
           cp stub/app/build/outputs/apk/release/app-release.apk "dist/nightzuku-stub-${GITHUB_REF_NAME}.apk"
+      - name: Remove temporary signing files
+        if: always()
+        run: rm -f -- key.jks signing.properties stub/signing.properties
       - name: Verify APK identities
         run: |
           BT="$ANDROID_HOME/build-tools/37.0.0"
@@ -188,7 +195,7 @@ jobs:
         run: cp -- "$BUNDLE_PATH" dist/nightzuku-provenance.sigstore.json
 
       - name: Upload APKs and provenance
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nightzuku-${{ github.ref_name }}-release
           path: |
