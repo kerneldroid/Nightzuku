@@ -1,5 +1,6 @@
 package moe.shizuku.manager.adb
 
+import java.io.DataInputStream
 import moe.shizuku.manager.adb.AdbProtocol.A_AUTH
 import moe.shizuku.manager.adb.AdbProtocol.A_CLSE
 import moe.shizuku.manager.adb.AdbProtocol.A_CNXN
@@ -121,6 +122,24 @@ class AdbMessage(
     companion object {
 
         const val HEADER_LENGTH = 24
+
+        internal fun readFrom(input: DataInputStream): AdbMessage {
+            val bytes = ByteArray(HEADER_LENGTH)
+            input.readFully(bytes)
+            val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            val command = header.int
+            val arg0 = header.int
+            val arg1 = header.int
+            val dataLength = header.int
+            val checksum = header.int
+            val magic = header.int
+            if (command != (magic xor -1)) adbError("Invalid ADB frame magic")
+            if (dataLength !in 0..AdbProtocol.A_MAXDATA) adbError("ADB frame payload out of bounds")
+            val data = ByteArray(dataLength)
+            input.readFully(data)
+            return AdbMessage(command, arg0, arg1, dataLength, checksum, magic, data)
+                .also { it.validateOrThrow() }
+        }
 
         internal fun crc32(data: ByteArray?): Int {
             if (data == null) return 0

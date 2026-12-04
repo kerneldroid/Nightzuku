@@ -93,7 +93,8 @@ class StarterActivity : AppActivity() {
             this,
             intent.getBooleanExtra(EXTRA_IS_ROOT, true),
             intent.getStringExtra(EXTRA_HOST),
-            intent.getIntExtra(EXTRA_PORT, 0)
+            intent.getIntExtra(EXTRA_PORT, 0),
+            intent.getBooleanExtra(EXTRA_REQUIRE_TLS, false)
         )
     }
 
@@ -284,6 +285,7 @@ class StarterActivity : AppActivity() {
         const val EXTRA_IS_ROOT = "$EXTRA.IS_ROOT"
         const val EXTRA_HOST = "$EXTRA.HOST"
         const val EXTRA_PORT = "$EXTRA.PORT"
+        const val EXTRA_REQUIRE_TLS = "$EXTRA.REQUIRE_TLS"
     }
 }
 
@@ -291,7 +293,8 @@ private class ViewModel(
     context: Context,
     private val isRoot: Boolean,
     private val host: String?,
-    private val port: Int
+    private val port: Int,
+    private val requireTls: Boolean
 ) : androidx.lifecycle.ViewModel() {
 
     private val sb = StringBuilder()
@@ -403,7 +406,7 @@ private class ViewModel(
             runCatching {
                 moe.shizuku.manager.adb.AdbSettings.beginAdbStartSession()
                 try {
-                    AdbClient(host, port, key).use { client ->
+                    AdbClient(host, port, key, requireTls = requireTls).use { client ->
                         val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
                             if (cause != null) {
                                 runCatching { client.close() }
@@ -417,7 +420,7 @@ private class ViewModel(
                                 }
                                 postResult()
                             }
-                            if (ShizukuSettings.isAdbTcpModeEnabled()) {
+                            if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
                                 val targetPort = ShizukuSettings.getAdbTcpPort()
                                 if (port != targetPort) {
                                     runCatching {

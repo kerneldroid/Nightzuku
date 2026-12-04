@@ -1,5 +1,7 @@
 package moe.shizuku.manager.adb
 
+import java.io.ByteArrayInputStream
+import java.io.DataInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import moe.shizuku.manager.adb.AdbProtocol.A_WRTE
@@ -60,5 +62,22 @@ class AdbMessageTest {
         val tail = ByteArray(3)
         buf.get(tail)
         assertArrayEquals(payload, tail)
+    }
+
+    @Test
+    fun `reads a frame at the advertised payload limit`() {
+        val frame = AdbMessage(AdbProtocol.A_WRTE, 2, 1, ByteArray(AdbProtocol.A_MAXDATA) { 3 })
+        DataInputStream(ByteArrayInputStream(frame.toByteArray())).use {
+            assertEquals(frame, AdbMessage.readFrom(it))
+        }
+    }
+
+    @Test
+    fun `rejects an oversized frame from its header alone`() {
+        val frame = AdbMessage(AdbProtocol.A_WRTE, 2, 1, ByteArray(AdbProtocol.A_MAXDATA + 1))
+        val header = frame.toByteArray().copyOf(AdbMessage.HEADER_LENGTH)
+        DataInputStream(ByteArrayInputStream(header)).use {
+            assertThrows(AdbException::class.java) { AdbMessage.readFrom(it) }
+        }
     }
 }

@@ -21,8 +21,6 @@ import java.io.DataOutputStream
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLProtocolException
 import javax.net.ssl.SSLSocket
@@ -30,7 +28,7 @@ import javax.net.ssl.SSLSocket
 private const val TAG = "AdbClient"
 private const val CONNECT_TIMEOUT_MS = 10_000
 private const val SO_TIMEOUT_MS = 30_000
-private const val MAX_FRAME_DATA_BYTES = 4 * 1024 * 1024
+private const val AUTH_TOKEN_BYTES = 20
 
 class AdbClient @JvmOverloads constructor(
     private val host: String,
@@ -119,11 +117,12 @@ class AdbClient @JvmOverloads constructor(
             if (requireTls) {
                 throw AdbException("Server requested legacy A_AUTH when TLS is required")
             }
-            if (message.arg0 != ADB_AUTH_TOKEN) error("not A_AUTH ADB_AUTH_TOKEN")
+            validateAuthToken(message)
             write(A_AUTH, ADB_AUTH_SIGNATURE, 0, key.sign(message.data))
 
             message = read()
             if (message.command != A_CNXN) {
+                validateAuthToken(message)
                 write(A_AUTH, ADB_AUTH_RSAPUBLICKEY, 0, key.adbPublicKey)
                 message = read()
             }
@@ -133,6 +132,12 @@ class AdbClient @JvmOverloads constructor(
             throw AdbException("Server did not negotiate TLS (A_STLS)")
         }
         if (message.command != A_CNXN) error("not A_CNXN")
+    }
+
+    private fun validateAuthToken(message: AdbMessage) {
+        if (message.command != A_AUTH || message.arg0 != ADB_AUTH_TOKEN || message.data_length != AUTH_TOKEN_BYTES) {
+            adbError("Invalid ADB authentication token")
+        }
     }
 
     fun shellCommand(command: String, listener: ((ByteArray) -> Unit)?) {
@@ -225,26 +230,7 @@ class AdbClient @JvmOverloads constructor(
     }
 
     private fun read(): AdbMessage {
-        val buffer = ByteBuffer.allocate(AdbMessage.HEADER_LENGTH).order(ByteOrder.LITTLE_ENDIAN)
-
-        inputStream.readFully(buffer.array(), 0, 24)
-
-        val command = buffer.int
-        val arg0 = buffer.int
-        val arg1 = buffer.int
-        val dataLength = buffer.int
-        val checksum = buffer.int
-        val magic = buffer.int
-        require(dataLength in 0..MAX_FRAME_DATA_BYTES) { "ADB frame payload out of bounds: $dataLength" }
-        val data: ByteArray?
-        if (dataLength > 0) {
-            data = ByteArray(dataLength)
-            inputStream.readFully(data, 0, dataLength)
-        } else {
-            data = ByteArray(0)
-        }
-        val message = AdbMessage(command, arg0, arg1, dataLength, checksum, magic, data)
-        message.validateOrThrow()
+        val message = AdbMessage.readFrom(inputStream)
         Log.d(TAG, "read ${message.toStringShort()}")
         return message
     }

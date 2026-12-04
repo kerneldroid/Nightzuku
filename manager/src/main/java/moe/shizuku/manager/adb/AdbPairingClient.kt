@@ -212,7 +212,6 @@ class AdbPairingClient(
 
     private val ioLock = Any()
     private val cancelled = AtomicBoolean(false)
-    private val contextDestroyed = AtomicBoolean(false)
 
     @Volatile
     private var socket: Socket? = null
@@ -275,8 +274,8 @@ class AdbPairingClient(
 
         val closeResources = {
             // Close sockets first so DataOutputStream.close() cannot block flushing to a live socket.
-            runCatching { currentSslSocket?.close() }
             runCatching { currentSocket?.close() }
+            runCatching { currentSslSocket?.close() }
             runCatching { currentInput?.close() }
             runCatching { currentOutput?.close() }
         }
@@ -328,18 +327,26 @@ class AdbPairingClient(
             outputStream = createdOutput
         }
 
-        val pairCodeBytes = pairCode.toByteArray(Charsets.UTF_8)
         val keyMaterial = Conscrypt.exportKeyingMaterial(createdSslSocket, kExportedKeyLabel, null, kExportedKeySize)
+        val pairCodeBytes = pairCode.toByteArray(Charsets.UTF_8)
         val passwordBytes = ByteArray(pairCodeBytes.size + keyMaterial.size)
         pairCodeBytes.copyInto(passwordBytes)
         keyMaterial.copyInto(passwordBytes, pairCodeBytes.size)
-
-        if (cancelled.get()) {
-            throw IOException("Pairing cancelled")
+        val createdContext = try {
+            if (cancelled.get()) throw IOException("Pairing cancelled")
+            checkNotNull(PairingContext.create(passwordBytes)) { "Unable to create PairingContext." }
+        } finally {
+            pairCodeBytes.fill(0)
+            keyMaterial.fill(0)
+            passwordBytes.fill(0)
         }
-        val createdContext = PairingContext.create(passwordBytes)
-        checkNotNull(createdContext) { "Unable to create PairingContext." }
-        this.pairingContext = createdContext
+        synchronized(ioLock) {
+            if (cancelled.get()) {
+                createdContext.destroy()
+                throw IOException("Pairing cancelled")
+            }
+            pairingContext = createdContext
+        }
     }
 
     private fun requireInputStream(): DataInputStream =
@@ -420,10 +427,10 @@ class AdbPairingClient(
     override fun close() {
         cancel()
 
-        val ctx = pairingContext
-        if (ctx != null && contextDestroyed.compareAndSet(false, true)) {
-            ctx.destroy()
+        val ctx = synchronized(ioLock) {
+            pairingContext.also { pairingContext = null }
         }
+        ctx?.destroy()
     }
 
     companion object {

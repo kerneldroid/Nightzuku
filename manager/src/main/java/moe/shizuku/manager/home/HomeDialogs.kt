@@ -424,7 +424,7 @@ fun HomeAdbCommandDialog(
 @Composable
 fun HomeAdbDiscoveryDialog(
     onDismiss: () -> Unit,
-    onStart: (String, Int) -> Unit
+    onStart: (host: String, port: Int, requireTls: Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val isWatch = EnvironmentUtils.isWatch(context)
@@ -490,13 +490,13 @@ fun HomeAdbDiscoveryDialog(
             ) {
                 if (currentPort in 1..65535) {
                     item {
-                        WearButton(onClick = { onStart(currentHost, currentPort) }, modifier = Modifier.fillMaxWidth()) {
+                        WearButton(onClick = { onStart(currentHost, currentPort, true) }, modifier = Modifier.fillMaxWidth()) {
                             WearText("Start ($currentPort)")
                         }
                     }
                 } else if (manualPort != -1) {
                     item {
-                        WearButton(onClick = { onStart("127.0.0.1", manualPort) }, modifier = Modifier.fillMaxWidth()) {
+                        WearButton(onClick = { onStart("127.0.0.1", manualPort, false) }, modifier = Modifier.fillMaxWidth()) {
                             WearText("Start ($manualPort)")
                         }
                     }
@@ -537,14 +537,14 @@ fun HomeAdbDiscoveryDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (currentPort in 1..65535) {
                             TvActionButton(
-                                onClick = { onStart(currentHost, currentPort) },
+                                onClick = { onStart(currentHost, currentPort, true) },
                                 modifier = Modifier.focusRequester(primaryFocusRequester)
                             ) {
                                 TvText("Start ($currentPort)")
                             }
                         } else if (manualPort != -1) {
                             TvActionButton(
-                                onClick = { onStart("127.0.0.1", manualPort) },
+                                onClick = { onStart("127.0.0.1", manualPort, false) },
                                 modifier = Modifier.focusRequester(primaryFocusRequester)
                             ) {
                                 TvText("Start ($manualPort)")
@@ -585,7 +585,7 @@ fun HomeAdbDiscoveryDialog(
             confirmButton = {
                 Row {
                     if (manualPort != -1) {
-                        TextButton(onClick = { onStart("127.0.0.1", manualPort) }) {
+                        TextButton(onClick = { onStart("127.0.0.1", manualPort, false) }) {
                             Text(manualPort.toString())
                         }
                     }
@@ -604,7 +604,7 @@ fun HomeAdbDiscoveryDialog(
 
     LaunchedEffect(currentPort) {
         if (currentPort in 1..65535) {
-            onStart(currentHost, currentPort)
+            onStart(currentHost, currentPort, true)
         }
     }
 }

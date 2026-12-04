@@ -228,8 +228,8 @@ abstract class HomeActivity : AppActivity() {
                     if (showAdbDiscoveryDialog && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         HomeAdbDiscoveryDialog(
                             onDismiss = { showAdbDiscoveryDialog = false },
-                            onStart = { host, port ->
-                                startAndDismiss(host, port)
+                            onStart = { host, port, requireTls ->
+                                startAndDismiss(host, port, requireTls)
                                 showAdbDiscoveryDialog = false
                             }
                         )
@@ -315,11 +315,12 @@ abstract class HomeActivity : AppActivity() {
         Shizuku.addBinderDeadListener(binderDeadListener)
     }
 
-    private fun startAndDismiss(host: String, port: Int) {
+    private fun startAndDismiss(host: String, port: Int, requireTls: Boolean = false) {
         val intent = Intent(this, StarterActivity::class.java).apply {
             putExtra(StarterActivity.EXTRA_IS_ROOT, false)
             putExtra(StarterActivity.EXTRA_HOST, host)
             putExtra(StarterActivity.EXTRA_PORT, port)
+            putExtra(StarterActivity.EXTRA_REQUIRE_TLS, requireTls)
         }
         startActivity(intent)
     }
