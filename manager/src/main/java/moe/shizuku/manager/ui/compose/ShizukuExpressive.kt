@@ -671,7 +671,7 @@ fun SettingsItem(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                titleContent(Modifier.weight(1f).align(Alignment.CenterVertically))
+                titleContent(Modifier.weight(1f))
                 Box(Modifier.widthIn(max = 144.dp)) { headerAction() }
             }
         }
