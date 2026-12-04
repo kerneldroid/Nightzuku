@@ -12,6 +12,8 @@ Nightzuku is an Android service that lets authorized apps call system APIs throu
 
 Nightzuku requires Android 7.1 or later. Startup options vary by device and Android version. See the [setup guide](https://github.com/kerneldroid/Nightzuku/wiki/Getting-Started) for compatibility, pairing, and start-on-boot instructions.
 
+Googlebook compatibility is experimental on `dev`. Automated checks passed. Physical Googlebook testing is still pending. [Googlebook guide](docs/googlebook.md)
+
 ## Features
 
 - **App access controls** include session-only grants, a global access pause, and configurable user and profile access.
