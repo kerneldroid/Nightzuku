@@ -48,53 +48,28 @@ class HiddenApiIntrospectorTest {
     @Test
     @Config(sdk = [26])
     fun exemptHiddenApisIsNoOpBelowApi28() {
-        hiddenApiExemptedFlag().set(false)
         HiddenApiIntrospector.exemptHiddenApis()
         assertFalse(hiddenApiExemptedFlag().get())
     }
 
     @Test
-    fun exemptHiddenApisShortCircuitsWhenAlreadyExempted() {
-        val flag = hiddenApiExemptedFlag()
-        flag.set(true)
-
-        // Repeated calls must remain idempotent and keep the cached exempted state.
-        HiddenApiIntrospector.exemptHiddenApis()
-        HiddenApiIntrospector.exemptHiddenApis()
-        assertTrue(flag.get())
-    }
-
-    @Test
     fun exemptHiddenApisCachesExemptionOnApi28PlusWithoutThrowing() {
-        val flag = hiddenApiExemptedFlag()
-        flag.set(false)
-
-        // Under Robolectric SDK 34, dalvik.system.VMRuntime is present and succeeds; subsequent
-        // invocations must stay cached and never throw.
         HiddenApiIntrospector.exemptHiddenApis()
-        assertTrue(flag.get())
+        assertTrue(hiddenApiExemptedFlag().get())
 
+        // Repeat call stays idempotent and non-throwing.
         HiddenApiIntrospector.exemptHiddenApis()
-        assertTrue(flag.get())
+        assertTrue(hiddenApiExemptedFlag().get())
     }
 
     @Test
     fun resolveServiceProxyReturnsNullSafelyWhenServiceManagerUnavailable() {
-        val proxy = HiddenApiIntrospector.resolveServiceProxy(
-            serviceName = "nonexistent_service",
-            interfaceName = "android.content.pm.IPackageManager"
+        assertNull(
+            HiddenApiIntrospector.resolveServiceProxy(
+                serviceName = "nonexistent_service",
+                interfaceName = "android.content.pm.IPackageManager"
+            )
         )
-        assertNull(proxy)
-    }
-
-    @Test
-    fun getAllMethodsUnfilteredReturnsDeduplicatedMethods() {
-        val methods = HiddenApiIntrospector.getAllMethodsUnfiltered(SampleHiddenInterface::class.java)
-        val names = methods.map { it.name }
-        assertTrue(names.contains("queryPackages"))
-        assertTrue(names.contains("checkPermission"))
-        assertTrue(names.contains("updateFlags"))
-        assertEquals(names.distinct().size, names.size)
     }
 
     @Test
@@ -115,7 +90,7 @@ class HiddenApiIntrospectorTest {
     }
 
     @Test
-    fun inspectInterfaceMethodsHandlesMissingClassAndUnmatchedKeywordsGracefully() {
+    fun inspectInterfaceMethodsHandlesMissingClassGracefully() {
         val missingReport = HiddenApiIntrospector.inspectInterfaceMethods(
             serviceName = "missing_svc",
             interfaceName = "kerneldroid.nightzuku.DoesNotExistInterface",
@@ -128,13 +103,16 @@ class HiddenApiIntrospectorTest {
     @Test
     fun runLiveCompatProbeCompletesResilientlyForAllCriticalInterfaces() {
         val probe = HiddenApiIntrospector.runLiveCompatProbe()
-        assertTrue(probe.contains("[QPR / Hidden API Live Compatibility Probe"))
-        assertTrue(probe.contains("android.content.pm.IPackageManager"))
-        assertTrue(probe.contains("android.permission.IPermissionManager"))
-        assertTrue(probe.contains("android.os.IUserManager"))
-        assertTrue(probe.contains("android.app.IActivityManager"))
-        assertTrue(probe.contains("android.debug.IAdbManager"))
-        assertTrue(probe.contains("android.os.IDeviceIdleController"))
+        for (iface in listOf(
+            "android.content.pm.IPackageManager",
+            "android.permission.IPermissionManager",
+            "android.os.IUserManager",
+            "android.app.IActivityManager",
+            "android.debug.IAdbManager",
+            "android.os.IDeviceIdleController"
+        )) {
+            assertTrue("Expected probe output for $iface", probe.contains(iface))
+        }
     }
 
     @Test

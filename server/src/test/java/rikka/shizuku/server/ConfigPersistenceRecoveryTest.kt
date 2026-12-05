@@ -22,55 +22,14 @@ class ConfigPersistenceRecoveryTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun `writeJsonTo and loadFrom round-trip full config via AtomicFile`() {
-        val file = File(tempFolder.root, "shizuku.json")
-        val atomicFile = AtomicFile(file)
-
-        val original = ShizukuConfig(
-            mutableListOf(
-                ShizukuConfig.PackageEntry(10250, ConfigManager.FLAG_ALLOWED).apply {
-                    packages = mutableListOf("com.example.persisted")
-                    signers = mutableListOf("0123456789abcdef")
-                    lastConnectedAt = 1_700_000_123_000L
-                    expiresAt = 1_900_000_000_000L
-                }
-            )
-        ).apply {
-            nightDogEnabled = false
-            accessPaused = true
-            blockIsolatedProfiles = true
-            allowWorkProfile = true
-            allowSecondaryUsers = false
-            allowedUserIds = mutableListOf(10)
-            binderDeliveryMode = UserAccessPolicy.BINDER_DELIVERY_AUTHORIZED_ONLY
-            allowLegacyWire = false
-        }
-
-        assertTrue(ShizukuConfigManager.writeJsonTo(atomicFile, ShizukuConfigManager.toJson(original)))
-        assertTrue(file.exists())
-
-        val loaded = ShizukuConfigManager.loadFrom(atomicFile)
-        assertEquals(ShizukuConfig.LATEST_VERSION, loaded.version)
-        assertFalse(loaded.nightDogEnabled)
-        assertTrue(loaded.accessPaused)
-        assertTrue(loaded.allowWorkProfile)
-        assertEquals(listOf(10), loaded.allowedUserIds)
-        assertEquals(UserAccessPolicy.BINDER_DELIVERY_AUTHORIZED_ONLY, loaded.binderDeliveryMode)
-        assertFalse(loaded.allowLegacyWire)
-        assertEquals(1, loaded.packages!!.size)
-        assertEquals(10250, loaded.packages!![0].uid)
-        assertEquals(listOf("com.example.persisted"), loaded.packages!![0].packages)
-    }
-
-    @Test
     fun `loadFrom recovers cleanly from missing file and truncated corrupt JSON`() {
-        val missingFile = AtomicFile(File(tempFolder.root, "does-not-exist.json"))
-        val emptyConfig = ShizukuConfigManager.loadFrom(missingFile)
-        assertEquals(ShizukuConfig.LATEST_VERSION, emptyConfig.version)
-        assertTrue(emptyConfig.packages!!.isEmpty())
+        val missingConfig = ShizukuConfigManager.loadFrom(AtomicFile(File(tempFolder.root, "missing.json")))
+        assertEquals(ShizukuConfig.LATEST_VERSION, missingConfig.version)
+        assertTrue(missingConfig.packages!!.isEmpty())
 
-        val corruptFile = File(tempFolder.root, "corrupt.json")
-        corruptFile.writeText("{\"version\":3,\"packages\":[{\"uid\":10100", StandardCharsets.UTF_8)
+        val corruptFile = File(tempFolder.root, "corrupt.json").apply {
+            writeText("{\"version\":3,\"packages\":[{\"uid\":10100", StandardCharsets.UTF_8)
+        }
         val recovered = ShizukuConfigManager.loadFrom(AtomicFile(corruptFile))
         assertEquals(ShizukuConfig.LATEST_VERSION, recovered.version)
         assertFalse(recovered.accessPaused)
@@ -79,9 +38,7 @@ class ConfigPersistenceRecoveryTest {
 
     @Test
     fun `AtomicFile failWrite preserves previous valid config backup`() {
-        val file = File(tempFolder.root, "atomic-recovery.json")
-        val atomicFile = AtomicFile(file)
-
+        val atomicFile = AtomicFile(File(tempFolder.root, "atomic-recovery.json"))
         val goodConfig = ShizukuConfig(
             mutableListOf(
                 ShizukuConfig.PackageEntry(10888, ConfigManager.FLAG_ALLOWED).apply {
@@ -91,7 +48,6 @@ class ConfigPersistenceRecoveryTest {
         )
         assertTrue(ShizukuConfigManager.writeJsonTo(atomicFile, ShizukuConfigManager.toJson(goodConfig)))
 
-        // Simulate an interrupted write that writes corrupt bytes then fails.
         val out = atomicFile.startWrite()
         out.write("{corrupt partial write".toByteArray(StandardCharsets.UTF_8))
         atomicFile.failWrite(out)

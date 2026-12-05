@@ -59,6 +59,7 @@ jobs:
         run: |
           cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
           cargo test --manifest-path rust/Cargo.toml --workspace --locked
+          cargo test --manifest-path rust/Cargo.toml --workspace --release --locked
           cargo test --manifest-path tools/nightzuku-lan-starter/Cargo.toml
 
       - name: Install cargo-ndk

@@ -175,13 +175,17 @@ fn init_logging() {
     }));
 }
 
+fn jni_catch_unwind<T>(default: T, f: impl FnOnce() -> T) -> T {
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or(default)
+}
+
 extern "system" fn native_constructor<'local>(
     env: JNIEnv<'local>,
     _class: JClass<'local>,
     is_client: jboolean,
     password: JByteArray<'local>,
 ) -> jlong {
-    catch_unwind(AssertUnwindSafe(|| {
+    jni_catch_unwind(0, || {
         let password = match env.convert_byte_array(&password) {
             Ok(value) => value,
             Err(source) => {
@@ -228,8 +232,7 @@ extern "system" fn native_constructor<'local>(
                 0
             }
         }
-    }))
-    .unwrap_or(0)
+    })
 }
 
 extern "system" fn native_msg<'local>(
@@ -585,10 +588,12 @@ mod tests {
     use std::sync::{Arc, Barrier};
     use std::thread;
 
+    use jni::sys::{JNI_ERR, JNI_FALSE, jbyteArray, jint, jlong};
+
     use super::cipher::PairingCipher;
     use super::spake::{Spake2State, SpakeRole};
     use super::{
-        PairingContext, PairingError, drain_pairing_diagnostics, lookup_context,
+        PairingContext, PairingError, drain_pairing_diagnostics, jni_catch_unwind, lookup_context,
         record_pairing_diagnostic, register_context, remove_context,
     };
 
@@ -829,5 +834,31 @@ mod tests {
         for handle in all_handles {
             assert!(remove_context(handle));
         }
+    }
+
+    #[test]
+    fn jni_panic_boundary_unwinds_and_returns_safe_sentinels_including_release_profile() {
+        let handle: jlong = jni_catch_unwind(0, || -> jlong {
+            panic!("simulated JNI constructor panic");
+        });
+        assert_eq!(handle, 0);
+
+        let ok = jni_catch_unwind(JNI_FALSE, || -> u8 {
+            panic!("simulated JNI initCipher panic");
+        });
+        assert_eq!(ok, JNI_FALSE);
+
+        let arr: jbyteArray = jni_catch_unwind(std::ptr::null_mut(), || -> jbyteArray {
+            panic!("simulated JNI encrypt panic");
+        });
+        assert!(arr.is_null());
+
+        let load_status: jint = jni_catch_unwind(JNI_ERR, || -> jint {
+            panic!("simulated JNI_OnLoad panic");
+        });
+        assert_eq!(load_status, JNI_ERR);
+
+        // Non-panicking closures return their computed value untouched.
+        assert_eq!(jni_catch_unwind(0_i64, || 42_i64), 42_i64);
     }
 }

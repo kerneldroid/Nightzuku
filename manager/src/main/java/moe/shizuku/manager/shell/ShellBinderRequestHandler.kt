@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import android.os.Parcel
+import androidx.annotation.VisibleForTesting
 import moe.shizuku.manager.settings.SecurityPolicyClient
 import moe.shizuku.manager.settings.SecurityPolicyState
 import moe.shizuku.manager.utils.Logger.LOGGER
@@ -13,6 +14,18 @@ object ShellBinderRequestHandler {
 
     const val ACTION_REQUEST_BINDER_NIGHT = "kerneldroid.nightzuku.intent.action.REQUEST_BINDER"
     const val ACTION_REQUEST_BINDER_LEGACY = "rikka.shizuku.intent.action.REQUEST_BINDER"
+
+    @VisibleForTesting
+    internal var binderProvider: () -> IBinder? = { Shizuku.getBinder() }
+
+    @VisibleForTesting
+    internal var policyProvider: () -> SecurityPolicyState? = { SecurityPolicyClient.getSecurityPolicy() }
+
+    @VisibleForTesting
+    internal fun resetProvidersForTest() {
+        binderProvider = { Shizuku.getBinder() }
+        policyProvider = { SecurityPolicyClient.getSecurityPolicy() }
+    }
 
     fun isSupportedAction(action: String?): Boolean {
         return action == ACTION_REQUEST_BINDER_NIGHT || action == ACTION_REQUEST_BINDER_LEGACY
@@ -37,14 +50,14 @@ object ShellBinderRequestHandler {
 
         val binder = intent.getBundleExtra("data")?.getBinder("binder") ?: return false
 
-        val shizukuBinder = Shizuku.getBinder()
+        val shizukuBinder = binderProvider()
         if (shizukuBinder == null) {
             LOGGER.w("Binder not received or Nightzuku service not running")
         }
 
         val policy = if (shizukuBinder != null) {
             try {
-                SecurityPolicyClient.getSecurityPolicy()
+                policyProvider()
             } catch (e: Throwable) {
                 LOGGER.w("Failed to query security policy for shell binder request; failing closed", e)
                 null
