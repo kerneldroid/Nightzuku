@@ -427,7 +427,7 @@ class ControlSystemTest {
         assertTrue(directAllowed is AuthDecision.Allowed)
 
         // 3. Challenge-response HMAC succeeds once, then rejects reuse
-        val challenge = ControlSecurityEngine.issueChallenge("com.example.recorder", nowMs)
+        val challenge = requireNotNull(ControlSecurityEngine.issueChallenge("com.example.recorder", nowMs))
         assertFalse(ControlSecurityEngine.consumeChallenge("com.example.other", challenge.nonce, nowMs))
         val ts = nowMs / 1000L
         val sig = ControlCrypto.hmacSha256Hex(
@@ -687,5 +687,16 @@ class ControlSystemTest {
         )
         assertTrue(bypassAttempt is AuthDecision.Denied)
         assertEquals(ControlProtocol.CODE_RATE_LIMITED, (bypassAttempt as AuthDecision.Denied).code)
+    }
+
+    @Test
+    fun issueChallengeIsolatesPerCallerQuotaAndPreventsCrossCallerEviction() {
+        val nowMs = 1_700_000_000_000L
+        val victim = requireNotNull(ControlSecurityEngine.issueChallenge("com.example.victim", nowMs))
+        // Flood from a single noisy caller; its own oldest nonces rotate, but victim stays intact.
+        repeat(100) {
+            requireNotNull(ControlSecurityEngine.issueChallenge("com.example.attacker", nowMs))
+        }
+        assertTrue(ControlSecurityEngine.consumeChallenge("com.example.victim", victim.nonce, nowMs))
     }
 }

@@ -52,6 +52,7 @@ object SmartLogManager {
     private const val PREF_SEEN_SIGNATURES = "smart_log_seen_signatures"
     private const val PREF_LAST_EXIT_INFO_TS = "smart_log_last_exit_info_ts"
     private const val PREF_UNCLEAN_EXIT_COUNT = "smart_log_unclean_exit_count"
+    private const val PREF_LAST_APP_UPDATE_SIG = "smart_log_last_app_update_sig"
     private const val LOCAL_STORE_REL_PATH = "smart_logs/manager_snapshots.log"
     private const val MAX_PUSH_PAYLOAD_CHARS = 128 * 1024
     private const val RAW_LOGCAT_FETCH_LINES = 400
@@ -103,9 +104,30 @@ object SmartLogManager {
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
 
         scope.launch {
+            autoClearStaleLogsOnAppUpdate(ctx)
             loadLocalSnapshots(ctx)
             inspectHistoricalProcessExits(ctx)
             syncWithServerAndDisk()
+        }
+    }
+
+    /**
+     * Automatically clears stale diagnostic snapshots when the Manager APK is updated so
+     * pre-update errors (e.g. from older starter/server builds) do not linger in Debug Logs.
+     */
+    private fun autoClearStaleLogsOnAppUpdate(context: Context) {
+        val currentSig = runCatching {
+            val pi = context.packageManager.getPackageInfo(context.packageName, 0)
+            "${BuildConfig.VERSION_CODE}:${pi.lastUpdateTime}"
+        }.getOrNull() ?: return
+
+        val prefs = runCatching { ShizukuSettings.getPreferences() }.getOrNull() ?: return
+        val previousSig = prefs.getString(PREF_LAST_APP_UPDATE_SIG, null)
+        if (previousSig != null && previousSig != currentSig) {
+            clearAllLogs(context)
+        }
+        if (previousSig != currentSig) {
+            prefs.edit().putString(PREF_LAST_APP_UPDATE_SIG, currentSig).apply()
         }
     }
 

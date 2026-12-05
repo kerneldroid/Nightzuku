@@ -57,6 +57,8 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
     private val mainHandler: Handler = Handler(Looper.myLooper()!!)
     private val managerUid: Int
     private val managerBaseline: PackageSignatureVerifier.Baseline
+    private val initialManagerSourceDir: String?
+    private val initialManagerLastUpdateTime: Long
     val nightEndpoint: NightServiceEndpoint
     private var heartbeatRunnable: Runnable? = null
     private val packageReconcilerExecutor: ScheduledExecutorService =
@@ -115,6 +117,8 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         }
         managerBaseline = PackageSignatureVerifier.Baseline.fromSnapshot(snapshot!!)
         val ai = foundAi!!
+        initialManagerSourceDir = ai.sourceDir
+        initialManagerLastUpdateTime = managerPi.lastUpdateTime
 
         managerUid = ai.uid
 
@@ -334,6 +338,26 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         }
     }
 
+    /**
+     * Detects an in-place manager APK update after cryptographic signer verification has succeeded.
+     * Exits with [ServerConstants.MANAGER_APK_UPDATED] so the native starter supervisor can
+     * seamlessly hand off to the newly installed APK and native libraries.
+     */
+    private fun checkForManagerApkUpdate() {
+        val prevDir = initialManagerSourceDir ?: return
+        val pi = getManagerPackageInfo() ?: return
+        val newDir = pi.applicationInfo?.sourceDir ?: return
+        val updated = newDir != prevDir || pi.lastUpdateTime != initialManagerLastUpdateTime
+        if (updated && File(newDir).canRead()) {
+            Service.LOGGER.i(
+                "Manager APK updated (verified signer): %s -> %s; initiating seamless server handoff",
+                prevDir,
+                newDir
+            )
+            System.exit(ServerConstants.MANAGER_APK_UPDATED)
+        }
+    }
+
     private fun scheduleManagerAbsentRecheck() {
         if (packageReconcilerExecutor.isShutdown) return
         if (!managerAbsentRecheckPending.compareAndSet(false, true)) return
@@ -345,6 +369,8 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
                             if (!managerBaseline.matches(retryProbe.snapshot)) {
                                 Service.LOGGER.e("Manager package identity changed (appId/signer mismatch), terminating server")
                                 System.exit(ServerConstants.MANAGER_APP_NOT_FOUND)
+                            } else {
+                                checkForManagerApkUpdate()
                             }
                         }
                         is PackageSignatureVerifier.ProbeResult.Absent -> {
@@ -384,6 +410,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         return when (val probe = probeManagerPackage()) {
             is PackageSignatureVerifier.ProbeResult.Present -> {
                 if (managerBaseline.matches(probe.snapshot)) {
+                    checkForManagerApkUpdate()
                     true
                 } else {
                     Service.LOGGER.e("Manager package identity changed (appId/signer mismatch), terminating server")
@@ -408,6 +435,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
                     when (val retryProbe = probeManagerPackage()) {
                         is PackageSignatureVerifier.ProbeResult.Present -> {
                             if (managerBaseline.matches(retryProbe.snapshot)) {
+                                checkForManagerApkUpdate()
                                 true
                             } else {
                                 Service.LOGGER.e("Manager package identity changed (appId/signer mismatch), terminating server")

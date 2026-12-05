@@ -131,6 +131,10 @@ class NightControlProvider : ContentProvider() {
             )
         }
         val challenge = ControlSecurityEngine.issueChallenge(bucketKey)
+            ?: return ControlProtocol.errorBundle(
+                ControlProtocol.CODE_RATE_LIMITED,
+                "Too many pending challenges; try again shortly"
+            )
         return Bundle().apply {
             putBoolean(ControlProtocol.RESP_OK, true)
             putString(ControlProtocol.RESP_CODE, ControlProtocol.CODE_OK)

@@ -41,6 +41,7 @@ object ControlSecurityEngine {
     const val BASE_LOCKOUT_MS = 60_000L
     const val MAX_LOCKOUT_MS = 15 * 60_000L
     private const val MAX_CHALLENGES = 64
+    private const val MAX_CHALLENGES_PER_CALLER = 4
     private const val MAX_REPLAY_NONCES = 512
     private const val MAX_FAILURE_BUCKETS = 512
 
@@ -75,16 +76,25 @@ object ControlSecurityEngine {
         }
     }
 
-    fun issueChallenge(callerKey: String, nowMs: Long = System.currentTimeMillis()): ControlChallenge {
+    fun issueChallenge(callerKey: String, nowMs: Long = System.currentTimeMillis()): ControlChallenge? {
         synchronized(lock) {
             pruneChallengesLocked(nowMs)
+            // Enforce per-caller quota so one caller cannot evict another caller's active challenges.
+            val callerNonces = challenges.entries
+                .filter { it.value.callerKey == callerKey }
+                .map { it.key }
+            if (callerNonces.size >= MAX_CHALLENGES_PER_CALLER) {
+                val excess = callerNonces.size - MAX_CHALLENGES_PER_CALLER + 1
+                for (i in 0 until excess) {
+                    challenges.remove(callerNonces[i])
+                }
+            }
+            if (challenges.size >= MAX_CHALLENGES) {
+                return null
+            }
             val nonce = ControlCrypto.generateNonce()
             val expiresAt = nowMs + CHALLENGE_TTL_MS
             challenges[nonce] = PendingChallenge(callerKey, expiresAt)
-            if (challenges.size > MAX_CHALLENGES) {
-                val oldestKey = challenges.keys.firstOrNull()
-                if (oldestKey != null) challenges.remove(oldestKey)
-            }
             return ControlChallenge(nonce = nonce, expiresAtMs = expiresAt)
         }
     }

@@ -3,6 +3,7 @@ package rikka.shizuku.server
 object ServerConstants {
 
     const val MANAGER_APP_NOT_FOUND = 50
+    const val MANAGER_APK_UPDATED = 75
 
     const val PERMISSION = "kerneldroid.nightzuku.permission.API"
     const val MANAGER_PERMISSION = "kerneldroid.nightzuku.permission.MANAGER"

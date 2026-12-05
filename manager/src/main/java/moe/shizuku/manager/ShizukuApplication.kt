@@ -9,7 +9,7 @@ import moe.shizuku.manager.control.ControlPolicyStore
 import moe.shizuku.manager.ktx.logd
 import moe.shizuku.manager.nightdog.NightDogClient
 import moe.shizuku.manager.utils.SmartLogManager
-import org.lsposed.hiddenapibypass.HiddenApiBypass
+import kerneldroid.nightzuku.util.HiddenApiIntrospector
 import rikka.core.util.BuildUtils.atLeast30
 import rikka.material.app.LocaleDelegate
 
@@ -24,7 +24,7 @@ class ShizukuApplication : Application() {
 
             Shell.setDefaultBuilder(Shell.Builder.create().setFlags(Shell.FLAG_REDIRECT_STDERR))
             if (Build.VERSION.SDK_INT >= 28) {
-                HiddenApiBypass.setHiddenApiExemptions("")
+                HiddenApiIntrospector.exemptHiddenApis()
             }
             if (atLeast30) {
                 System.loadLibrary("adb")
