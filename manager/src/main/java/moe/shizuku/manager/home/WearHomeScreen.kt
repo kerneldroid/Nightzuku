@@ -2,39 +2,39 @@ package moe.shizuku.manager.home
 
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
-import androidx.wear.compose.material3.lazy.rememberTransformationSpec
-import androidx.wear.compose.material3.lazy.transformedHeight
-import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Button as WearButton
-import androidx.wear.compose.material3.Card as WearCard
+import androidx.wear.compose.material3.ButtonDefaults as WearButtonDefaults
+import androidx.wear.compose.material3.CardDefaults as WearCardDefaults
+import androidx.wear.compose.material3.EdgeButton as WearEdgeButton
+import androidx.wear.compose.material3.EdgeButtonSize
+import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
 import androidx.wear.compose.material3.Icon as WearIcon
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
+import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text as WearText
+import androidx.wear.compose.material3.TitleCard as WearTitleCard
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
+import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
 import moe.shizuku.manager.model.ServiceStatus
 import moe.shizuku.manager.ui.compose.WearScreenScaffold
@@ -68,36 +68,87 @@ internal fun WearHomeScreen(
 ) {
     val status = serviceResource?.data ?: ServiceStatus()
     val running = status.isRunning
+    val grantedCount = grantedResource?.data ?: 0
     val canUseWirelessAdb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || EnvironmentUtils.getAdbTcpPort() > 0
+    val appVersion = BuildConfig.VERSION_NAME.substringBefore(".r")
+    val modeLabel = if (status.uid == 0) "Root" else "ADB"
     val transformationSpec = rememberTransformationSpec()
 
-    WearScreenScaffold { state ->
+    WearScreenScaffold(
+        edgeButton = {
+            WearEdgeButton(
+                onClick = onRefresh,
+                buttonSize = EdgeButtonSize.Small
+            ) {
+                WearIcon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.home_refresh),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    ) { state, contentPadding ->
         TransformingLazyColumn(
             state = state,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             item {
-                WearScreenTitle(icon = R.drawable.ic_system_icon, title = stringResource(R.string.app_name))
+                WearScreenTitle(
+                    icon = R.drawable.ic_monochrome,
+                    title = stringResource(R.string.app_name),
+                    iconSize = 30.dp,
+                    modifier = Modifier.transformedHeight(this, transformationSpec),
+                    transformation = SurfaceTransformation(transformationSpec)
+                )
             }
 
             item {
-                WearCard(
-                    onClick = {},
+                WearTitleCard(
+                    onClick = onRefresh,
                     modifier = Modifier
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec),
-                    transformation = SurfaceTransformation(transformationSpec)
-                ) {
-                    Column {
+                    transformation = SurfaceTransformation(transformationSpec),
+                    colors = if (running) {
+                        WearCardDefaults.cardColors(
+                            containerColor = WearMaterialTheme.colorScheme.primaryContainer,
+                            titleColor = WearMaterialTheme.colorScheme.onPrimaryContainer,
+                            subtitleColor = WearMaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                            contentColor = WearMaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        )
+                    } else {
+                        WearCardDefaults.cardColors(
+                            containerColor = WearMaterialTheme.colorScheme.surfaceContainer,
+                            titleColor = WearMaterialTheme.colorScheme.onSurface,
+                            subtitleColor = WearMaterialTheme.colorScheme.onSurfaceVariant,
+                            contentColor = WearMaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    title = {
                         WearText(
-                            text = if (running) stringResource(R.string.home_status_service_is_running, stringResource(R.string.app_name))
-                                   else stringResource(R.string.home_status_service_not_running, stringResource(R.string.app_name)),
-                            style = WearMaterialTheme.typography.titleMedium
+                            text = if (running) {
+                                stringResource(R.string.home_status_service_is_running, stringResource(R.string.app_name))
+                            } else {
+                                stringResource(R.string.home_status_service_not_running, stringResource(R.string.app_name))
+                            },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    subtitle = {
+                        WearText(
+                            text = if (running) {
+                                "$appVersion · $modeLabel · UID ${status.uid}"
+                            } else {
+                                "v$appVersion · Android ${Build.VERSION.RELEASE}"
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                }
+                )
             }
 
             if (running) {
@@ -107,14 +158,51 @@ internal fun WearHomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .transformedHeight(this, transformationSpec),
-                        transformation = SurfaceTransformation(transformationSpec)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            WearIcon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(24.dp))
-                            Spacer(Modifier.width(8.dp))
-                            WearText(text = stringResource(R.string.home_app_management_title))
+                        transformation = SurfaceTransformation(transformationSpec),
+                        icon = {
+                            WearIcon(
+                                imageVector = Icons.Rounded.Apps,
+                                contentDescription = null
+                            )
+                        },
+                        label = {
+                            WearText(
+                                text = stringResource(R.string.home_app_management_title),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        secondaryLabel = {
+                            WearText(
+                                text = "Apps: $grantedCount",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                    }
+                    )
+                }
+
+                item {
+                    WearFilledTonalButton(
+                        onClick = onTerminal,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec),
+                        icon = {
+                            WearIcon(
+                                imageVector = Icons.Rounded.Terminal,
+                                contentDescription = null
+                            )
+                        },
+                        label = {
+                            WearText(
+                                text = stringResource(R.string.home_terminal_title),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
                 }
             } else {
                 if (isRooted) {
@@ -124,14 +212,21 @@ internal fun WearHomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .transformedHeight(this, transformationSpec),
-                            transformation = SurfaceTransformation(transformationSpec)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                WearIcon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
-                                Spacer(Modifier.width(8.dp))
-                                WearText(text = stringResource(R.string.home_root_button_start))
+                            transformation = SurfaceTransformation(transformationSpec),
+                            icon = {
+                                WearIcon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null
+                                )
+                            },
+                            label = {
+                                WearText(
+                                    text = stringResource(R.string.home_root_button_start),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                        }
+                        )
                     }
                 }
                 if (canUseWirelessAdb) {
@@ -141,98 +236,144 @@ internal fun WearHomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .transformedHeight(this, transformationSpec),
-                            transformation = SurfaceTransformation(transformationSpec)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                WearIcon(Icons.Rounded.Usb, contentDescription = null, modifier = Modifier.size(24.dp))
-                                Spacer(Modifier.width(8.dp))
-                                WearText(text = stringResource(R.string.home_wireless_adb_title))
+                            transformation = SurfaceTransformation(transformationSpec),
+                            icon = {
+                                WearIcon(
+                                    imageVector = Icons.Rounded.Usb,
+                                    contentDescription = null
+                                )
+                            },
+                            label = {
+                                WearText(
+                                    text = stringResource(R.string.home_wireless_adb_title),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                        }
+                        )
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         item {
-                            WearButton(
+                            WearFilledTonalButton(
                                 onClick = onPairWirelessAdb,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec),
-                                transformation = SurfaceTransformation(transformationSpec)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    WearIcon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(24.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    WearText(text = stringResource(R.string.adb_pairing))
+                                transformation = SurfaceTransformation(transformationSpec),
+                                icon = {
+                                    WearIcon(
+                                        imageVector = Icons.Rounded.Link,
+                                        contentDescription = null
+                                    )
+                                },
+                                label = {
+                                    WearText(
+                                        text = stringResource(R.string.adb_pairing),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                            }
+                            )
                         }
                     }
+                }
+                item {
+                    WearFilledTonalButton(
+                        onClick = onShowAdbCommand,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec),
+                        icon = {
+                            WearIcon(
+                                imageVector = Icons.Rounded.Terminal,
+                                contentDescription = null
+                            )
+                        },
+                        label = {
+                            WearText(
+                                text = stringResource(R.string.home_adb_button_view_command),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
                 }
             }
 
             item {
-                WearButton(
+                WearFilledTonalButton(
                     onClick = onSettings,
                     modifier = Modifier
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec),
-                    transformation = SurfaceTransformation(transformationSpec)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        WearIcon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(24.dp))
-                        Spacer(Modifier.width(8.dp))
-                        WearText(text = stringResource(R.string.settings_title))
+                    transformation = SurfaceTransformation(transformationSpec),
+                    icon = {
+                        WearIcon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = null
+                        )
+                    },
+                    label = {
+                        WearText(
+                            text = stringResource(R.string.settings_title),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                }
+                )
             }
 
             item {
-                WearButton(
-                    onClick = onRefresh,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .transformedHeight(this, transformationSpec),
-                    transformation = SurfaceTransformation(transformationSpec)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        WearIcon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(24.dp))
-                        Spacer(Modifier.width(8.dp))
-                        WearText(text = stringResource(R.string.home_refresh))
-                    }
-                }
-            }
-
-            item {
-                WearButton(
+                WearFilledTonalButton(
                     onClick = onAbout,
                     modifier = Modifier
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec),
-                    transformation = SurfaceTransformation(transformationSpec)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        WearIcon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(24.dp))
-                        Spacer(Modifier.width(8.dp))
-                        WearText(text = stringResource(R.string.action_about))
+                    transformation = SurfaceTransformation(transformationSpec),
+                    icon = {
+                        WearIcon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null
+                        )
+                    },
+                    label = {
+                        WearText(
+                            text = stringResource(R.string.action_about),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                }
+                )
             }
 
             if (running) {
                 item {
-                    WearButton(
+                    WearFilledTonalButton(
                         onClick = onStop,
                         modifier = Modifier
                             .fillMaxWidth()
                             .transformedHeight(this, transformationSpec),
-                        transformation = SurfaceTransformation(transformationSpec)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            WearIcon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(24.dp))
-                            Spacer(Modifier.width(8.dp))
-                            WearText(text = stringResource(R.string.action_stop))
+                        transformation = SurfaceTransformation(transformationSpec),
+                        colors = WearButtonDefaults.filledTonalButtonColors(
+                            containerColor = WearMaterialTheme.colorScheme.errorContainer,
+                            contentColor = WearMaterialTheme.colorScheme.onErrorContainer,
+                            iconColor = WearMaterialTheme.colorScheme.onErrorContainer
+                        ),
+                        icon = {
+                            WearIcon(
+                                imageVector = Icons.Rounded.Stop,
+                                contentDescription = null
+                            )
+                        },
+                        label = {
+                            WearText(
+                                text = stringResource(R.string.action_stop),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                    }
+                    )
                 }
             }
         }

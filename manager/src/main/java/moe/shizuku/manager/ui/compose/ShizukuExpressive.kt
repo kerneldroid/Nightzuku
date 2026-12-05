@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -91,6 +93,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -306,62 +309,104 @@ fun TvShizukuTheme(
 
 @Composable
 fun WearScreenScaffold(
-    content: @Composable (androidx.wear.compose.foundation.lazy.TransformingLazyColumnState) -> Unit
+    edgeButton: (@Composable BoxScope.() -> Unit)? = null,
+    content: @Composable (
+        state: androidx.wear.compose.foundation.lazy.TransformingLazyColumnState,
+        contentPadding: PaddingValues
+    ) -> Unit
 ) {
     val state = androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState()
-    WearScaffold(
-        scrollState = state,
+    androidx.wear.compose.material3.AppScaffold(
         timeText = { WearTimeText() }
     ) {
-        content(state)
+        if (edgeButton != null) {
+            WearScaffold(
+                scrollState = state,
+                edgeButton = edgeButton
+            ) { contentPadding ->
+                content(state, contentPadding)
+            }
+        } else {
+            WearScaffold(
+                scrollState = state
+            ) { contentPadding ->
+                content(state, contentPadding)
+            }
+        }
     }
 }
 
 @Composable
 fun WearScreenTitle(
     icon: ImageVector,
-    title: String
+    title: String,
+    modifier: Modifier = Modifier,
+    transformation: androidx.wear.compose.material3.SurfaceTransformation? = null
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(bottom = 8.dp)
+    androidx.wear.compose.material3.ListHeader(
+        modifier = modifier,
+        transformation = transformation
     ) {
-        WearIcon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-            tint = WearMaterialTheme.colorScheme.primary
-        )
-        Spacer(Modifier.width(8.dp))
-        WearText(
-            text = title,
-            style = WearMaterialTheme.typography.titleMedium,
-            color = WearMaterialTheme.colorScheme.primary
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            WearIcon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = WearMaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.width(6.dp))
+            WearText(
+                text = title,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                color = WearMaterialTheme.colorScheme.primary
+            )
+        }
     }
 }
 
 @Composable
 fun WearScreenTitle(
     @androidx.annotation.DrawableRes icon: Int,
-    title: String
+    title: String,
+    modifier: Modifier = Modifier,
+    iconSize: androidx.compose.ui.unit.Dp = 18.dp,
+    transformation: androidx.wear.compose.material3.SurfaceTransformation? = null
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(bottom = 8.dp)
+    androidx.wear.compose.material3.ListHeader(
+        modifier = modifier,
+        transformation = transformation
     ) {
-        WearIcon(
-            painter = painterResource(icon),
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-            tint = WearMaterialTheme.colorScheme.primary
-        )
-        Spacer(Modifier.width(8.dp))
-        WearText(
-            text = title,
-            style = WearMaterialTheme.typography.titleMedium,
-            color = WearMaterialTheme.colorScheme.primary
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                WearIcon(
+                    painter = painterResource(icon),
+                    contentDescription = null,
+                    modifier = Modifier.requiredSize(iconSize),
+                    tint = WearMaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            WearText(
+                text = title,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                color = WearMaterialTheme.colorScheme.primary
+            )
+        }
     }
 }
 

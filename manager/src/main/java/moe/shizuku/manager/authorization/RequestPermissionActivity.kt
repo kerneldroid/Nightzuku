@@ -41,6 +41,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.AlertDialog as WearAlertDialog
+import androidx.wear.compose.material3.ButtonDefaults as WearButtonDefaults
+import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
+import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import androidx.wear.compose.material3.Button as WearButton
 import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
 import androidx.wear.compose.material3.Icon as WearIcon
@@ -310,12 +315,14 @@ class RequestPermissionActivity : AppActivity() {
             val isTv = moe.shizuku.manager.utils.EnvironmentUtils.isTV(this@RequestPermissionActivity)
             if (isWatch) {
                 moe.shizuku.manager.ui.compose.WearShizukuTheme {
+                    val transformationSpec = rememberTransformationSpec()
                     WearAlertDialog(
                         visible = true,
                         onDismissRequest = {
                             dispatchDecision(current, allowed = false, onetime = true, ignoreTapGrace = true)
                             finish()
                         },
+                        transformationSpec = transformationSpec,
                         icon = {
                             WearIcon(
                                 painter = painterResource(R.drawable.ic_system_icon),
@@ -327,52 +334,78 @@ class RequestPermissionActivity : AppActivity() {
                             WearText(stringResource(R.string.app_name))
                         },
                         text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                WearText(
-                                    text = htmlToPlainText(
-                                        getString(
-                                            R.string.permission_warning_template,
-                                            current.displayLabel,
-                                            getString(R.string.permission_group_description)
-                                        )
+                            WearText(
+                                text = htmlToPlainText(
+                                    getString(
+                                        R.string.permission_warning_template,
+                                        current.displayLabel,
+                                        getString(R.string.permission_group_description)
                                     )
                                 )
-                                WearFilledTonalButton(
-                                    onClick = {
-                                        if (dispatchDecision(current, allowed = true, onetime = true)) {
-                                            finish()
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    WearText(stringResource(R.string.grant_dialog_button_allow_onetime))
-                                }
-                            }
-                        },
-                        confirmButton = {
+                            )
+                        }
+                    ) {
+                        item {
                             WearButton(
                                 onClick = {
                                     if (dispatchDecision(current, allowed = true, onetime = false)) {
                                         finish()
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                WearText(stringResource(R.string.grant_dialog_button_allow_always))
-                            }
-                        },
-                        dismissButton = {
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec),
+                                transformation = SurfaceTransformation(transformationSpec),
+                                label = {
+                                    WearText(
+                                        text = stringResource(R.string.grant_dialog_button_allow_always),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            )
+                        }
+                        item {
+                            WearFilledTonalButton(
+                                onClick = {
+                                    if (dispatchDecision(current, allowed = true, onetime = true)) {
+                                        finish()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec),
+                                transformation = SurfaceTransformation(transformationSpec),
+                                label = {
+                                    WearText(
+                                        text = stringResource(R.string.grant_dialog_button_allow_onetime),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            )
+                        }
+                        item {
                             WearFilledTonalButton(
                                 onClick = {
                                     dispatchDecision(current, allowed = false, onetime = false, ignoreTapGrace = true)
                                     finish()
                                 },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                WearText(stringResource(R.string.grant_dialog_button_deny))
-                            }
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec),
+                                transformation = SurfaceTransformation(transformationSpec),
+                                colors = WearButtonDefaults.filledTonalButtonColors(
+                                    containerColor = WearMaterialTheme.colorScheme.errorContainer,
+                                    contentColor = WearMaterialTheme.colorScheme.onErrorContainer
+                                ),
+                                label = {
+                                    WearText(
+                                        text = stringResource(R.string.grant_dialog_button_deny),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            )
                         }
-                    )
+                    }
                 }
             } else if (isTv) {
                 val denyFocusRequester = remember(current, generation) { FocusRequester() }

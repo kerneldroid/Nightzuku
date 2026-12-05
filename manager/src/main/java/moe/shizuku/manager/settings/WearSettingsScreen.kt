@@ -1,7 +1,6 @@
 package moe.shizuku.manager.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
@@ -9,20 +8,27 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
-import androidx.wear.compose.material3.lazy.rememberTransformationSpec
-import androidx.wear.compose.material3.lazy.transformedHeight
-import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
 import androidx.wear.compose.material3.Icon as WearIcon
+import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.SwitchButton as WearSwitchButton
 import androidx.wear.compose.material3.Text as WearText
-import androidx.wear.compose.material3.TitleCard as WearTitleCard
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ui.compose.WearScreenScaffold
 import moe.shizuku.manager.ui.compose.WearScreenTitle
@@ -68,15 +74,29 @@ fun WearSettingsScreen(
 
     val transformationSpec = rememberTransformationSpec()
 
-    WearScreenScaffold { state ->
+    WearScreenScaffold { state, contentPadding ->
         TransformingLazyColumn(
             state = state,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 40.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             item {
-                WearScreenTitle(icon = Icons.Rounded.RestartAlt, title = stringResource(R.string.settings_title))
+                WearScreenTitle(
+                    icon = Icons.Rounded.Settings,
+                    title = stringResource(R.string.settings_title),
+                    modifier = Modifier.transformedHeight(this, transformationSpec),
+                    transformation = SurfaceTransformation(transformationSpec)
+                )
+            }
+
+            item {
+                ListHeader(
+                    modifier = Modifier.transformedHeight(this, transformationSpec),
+                    transformation = SurfaceTransformation(transformationSpec)
+                ) {
+                    WearText("Service & ADB")
+                }
             }
 
             item {
@@ -87,7 +107,7 @@ fun WearSettingsScreen(
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec),
                     transformation = SurfaceTransformation(transformationSpec),
-                    label = { WearText(startOnBootTitle) },
+                    label = { WearText(startOnBootTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                     icon = { WearIcon(Icons.Rounded.RestartAlt, contentDescription = null) }
                 )
             }
@@ -100,8 +120,8 @@ fun WearSettingsScreen(
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec),
                     transformation = SurfaceTransformation(transformationSpec),
-                    label = { WearText(adbTcpTitle) },
-                    secondaryLabel = { WearText(adbTcpSummary) },
+                    label = { WearText(adbTcpTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    secondaryLabel = { WearText(adbTcpSummary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     icon = { WearIcon(Icons.Rounded.Terminal, contentDescription = null) }
                 )
             }
@@ -114,8 +134,8 @@ fun WearSettingsScreen(
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec),
                     transformation = SurfaceTransformation(transformationSpec),
-                    label = { WearText(disableWifiTitle) },
-                    icon = { WearIcon(Icons.Rounded.Code, contentDescription = null) }
+                    label = { WearText(disableWifiTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    icon = { WearIcon(Icons.Rounded.Wifi, contentDescription = null) }
                 )
             }
 
@@ -127,8 +147,8 @@ fun WearSettingsScreen(
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec),
                     transformation = SurfaceTransformation(transformationSpec),
-                    label = { WearText(disableUsbTitle) },
-                    icon = { WearIcon(Icons.Rounded.Code, contentDescription = null) }
+                    label = { WearText(disableUsbTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    icon = { WearIcon(Icons.Rounded.Usb, contentDescription = null) }
                 )
             }
 
@@ -140,8 +160,8 @@ fun WearSettingsScreen(
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec),
                     transformation = SurfaceTransformation(transformationSpec),
-                    label = { WearText(automationTitle) },
-                    icon = { WearIcon(Icons.Rounded.Terminal, contentDescription = null) }
+                    label = { WearText(automationTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    icon = { WearIcon(Icons.Rounded.Code, contentDescription = null) }
                 )
             }
 
@@ -154,33 +174,44 @@ fun WearSettingsScreen(
                             .fillMaxWidth()
                             .transformedHeight(this, transformationSpec),
                         transformation = SurfaceTransformation(transformationSpec),
-                        label = { WearText(pauseAccessTitle) },
+                        label = { WearText(pauseAccessTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         icon = { WearIcon(Icons.Rounded.Shield, contentDescription = null) }
                     )
                 }
             }
 
             item {
-                WearTitleCard(
+                ListHeader(
+                    modifier = Modifier.transformedHeight(this, transformationSpec),
+                    transformation = SurfaceTransformation(transformationSpec)
+                ) {
+                    WearText(stringResource(R.string.settings_user_interface))
+                }
+            }
+
+            item {
+                WearFilledTonalButton(
                     onClick = onLanguageClick,
                     modifier = Modifier
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec),
                     transformation = SurfaceTransformation(transformationSpec),
-                    title = { WearText(languageTitle) },
-                    subtitle = { WearText(languageSummary) }
+                    icon = { WearIcon(Icons.Rounded.Translate, contentDescription = null) },
+                    label = { WearText(languageTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    secondaryLabel = { WearText(languageSummary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
             }
 
             item {
-                WearTitleCard(
+                WearFilledTonalButton(
                     onClick = onNightModeClick,
                     modifier = Modifier
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec),
                     transformation = SurfaceTransformation(transformationSpec),
-                    title = { WearText(nightModeTitle) },
-                    subtitle = { WearText(nightModeSummary) }
+                    icon = { WearIcon(Icons.Rounded.DarkMode, contentDescription = null) },
+                    label = { WearText(nightModeTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    secondaryLabel = { WearText(nightModeSummary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
             }
 
@@ -192,7 +223,7 @@ fun WearSettingsScreen(
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec),
                     transformation = SurfaceTransformation(transformationSpec),
-                    label = { WearText(blackThemeTitle) },
+                    label = { WearText(blackThemeTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                     icon = { WearIcon(Icons.Rounded.DarkMode, contentDescription = null) }
                 )
             }
@@ -205,22 +236,22 @@ fun WearSettingsScreen(
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec),
                     transformation = SurfaceTransformation(transformationSpec),
-                    label = { WearText(systemColorTitle) },
+                    label = { WearText(systemColorTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                     icon = { WearIcon(Icons.Rounded.Palette, contentDescription = null) }
                 )
             }
 
             item {
-                WearTitleCard(
+                WearFilledTonalButton(
                     onClick = onLabFeaturesClick,
                     modifier = Modifier
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec),
                     transformation = SurfaceTransformation(transformationSpec),
-                    title = { WearText(labFeaturesTitle) }
+                    icon = { WearIcon(Icons.Rounded.Science, contentDescription = null) },
+                    label = { WearText(labFeaturesTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
             }
-
         }
     }
 }

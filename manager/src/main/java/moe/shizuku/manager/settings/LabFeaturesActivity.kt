@@ -29,6 +29,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.AlertDialog as WearAlertDialog
+import androidx.wear.compose.material3.AlertDialogDefaults as WearAlertDialogDefaults
+import androidx.wear.compose.material3.EdgeButton as WearEdgeButton
+import androidx.wear.compose.material3.EdgeButtonSize
+import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import androidx.wear.compose.material3.Button as WearButton
 import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
 import androidx.wear.compose.material3.Icon as WearIcon
@@ -108,17 +114,20 @@ class LabFeaturesActivity : AppActivity() {
             val isWatch = moe.shizuku.manager.utils.EnvironmentUtils.isWatch(this@LabFeaturesActivity)
             if (isWatch) {
                 moe.shizuku.manager.ui.compose.WearShizukuTheme {
-                    moe.shizuku.manager.ui.compose.WearScreenScaffold { state ->
+                    val transformationSpec = rememberTransformationSpec()
+                    moe.shizuku.manager.ui.compose.WearScreenScaffold { state, contentPadding ->
                         androidx.wear.compose.foundation.lazy.TransformingLazyColumn(
                             state = state,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 32.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            contentPadding = contentPadding,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             item {
                                 moe.shizuku.manager.ui.compose.WearScreenTitle(
                                     icon = Icons.Rounded.Code,
-                                    title = stringResource(R.string.lab_features_title)
+                                    title = stringResource(R.string.lab_features_title),
+                                    modifier = Modifier.transformedHeight(this, transformationSpec),
+                                    transformation = SurfaceTransformation(transformationSpec)
                                 )
                             }
                             item {
@@ -132,7 +141,10 @@ class LabFeaturesActivity : AppActivity() {
                                             nightDogEnabled = false
                                         }
                                     },
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .transformedHeight(this, transformationSpec),
+                                    transformation = SurfaceTransformation(transformationSpec),
                                     label = {
                                         WearText(text = stringResource(R.string.nightdog_title))
                                     },
@@ -150,7 +162,10 @@ class LabFeaturesActivity : AppActivity() {
                             item {
                                 WearFilledTonalButton(
                                     onClick = { refreshTelemetry() },
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .transformedHeight(this, transformationSpec),
+                                    transformation = SurfaceTransformation(transformationSpec),
                                     label = {
                                         WearText(text = stringResource(R.string.home_refresh))
                                     },
@@ -176,18 +191,18 @@ class LabFeaturesActivity : AppActivity() {
                             title = { WearText(stringResource(R.string.nightdog_title)) },
                             text = { WearText(stringResource(R.string.nightdog_description)) },
                             confirmButton = {
-                                WearButton(onClick = {
-                                    showNightDogDialog = false
-                                    NightDogClient.setEnabled(true)
-                                    nightDogEnabled = true
-                                }) {
-                                    WearText(stringResource(android.R.string.ok))
-                                }
+                                WearAlertDialogDefaults.ConfirmButton(
+                                    onClick = {
+                                        showNightDogDialog = false
+                                        NightDogClient.setEnabled(true)
+                                        nightDogEnabled = true
+                                    }
+                                )
                             },
                             dismissButton = {
-                                WearFilledTonalButton(onClick = { showNightDogDialog = false }) {
-                                    WearText(stringResource(android.R.string.cancel))
-                                }
+                                WearAlertDialogDefaults.DismissButton(
+                                    onClick = { showNightDogDialog = false }
+                                )
                             }
                         )
                     }

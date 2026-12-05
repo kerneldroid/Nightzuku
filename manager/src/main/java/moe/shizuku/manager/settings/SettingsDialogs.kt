@@ -51,7 +51,13 @@ import androidx.tv.material3.ClickableSurfaceDefaults as TvClickableSurfaceDefau
 import androidx.wear.compose.material3.Button as WearButton
 import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
+import androidx.wear.compose.material3.EdgeButton as WearEdgeButton
+import androidx.wear.compose.material3.EdgeButtonSize
+import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.RadioButton as WearRadioButton
+import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import androidx.wear.compose.material3.Text as WearText
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ui.compose.SettingsItem
@@ -78,45 +84,57 @@ internal fun WearChoiceDialog(
     onSelect: (Int) -> Unit
 ) {
     moe.shizuku.manager.ui.compose.WearShizukuTheme {
-        androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize().background(WearMaterialTheme.colorScheme.background)) {
-            moe.shizuku.manager.ui.compose.WearScreenScaffold { state ->
-                androidx.wear.compose.foundation.lazy.TransformingLazyColumn(
-                    state = state,
-                    contentPadding = PaddingValues(top = 32.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                item {
-                    WearText(
-                        text = title,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                        color = WearMaterialTheme.colorScheme.primary,
-                        style = WearMaterialTheme.typography.titleMedium
-                    )
-                }
-                for (index in choices.indices) {
-                    val choiceTitle = choices[index].title
-                    val isSelected = index == selectedIndex
-                    item {
-                        WearRadioButton(
-                            selected = isSelected,
-                            onSelect = { onSelect(index) },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { WearText(choiceTitle) }
-                        )
-                    }
-                }
-                item {
-                    WearFilledTonalButton(
+        val transformationSpec = rememberTransformationSpec()
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(WearMaterialTheme.colorScheme.background)
+        ) {
+            moe.shizuku.manager.ui.compose.WearScreenScaffold(
+                edgeButton = {
+                    WearEdgeButton(
                         onClick = onDismiss,
-                        modifier = Modifier.fillMaxWidth()
+                        buttonSize = EdgeButtonSize.Small
                     ) {
                         WearText(stringResource(android.R.string.cancel))
                     }
                 }
+            ) { state, contentPadding ->
+                androidx.wear.compose.foundation.lazy.TransformingLazyColumn(
+                    state = state,
+                    contentPadding = contentPadding,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    item {
+                        ListHeader(
+                            modifier = Modifier.transformedHeight(this, transformationSpec),
+                            transformation = SurfaceTransformation(transformationSpec)
+                        ) {
+                            WearText(
+                                text = title,
+                                textAlign = TextAlign.Center,
+                                color = WearMaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    for (index in choices.indices) {
+                        val choiceTitle = choices[index].title
+                        val isSelected = index == selectedIndex
+                        item {
+                            WearRadioButton(
+                                selected = isSelected,
+                                onSelect = { onSelect(index) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .transformedHeight(this, transformationSpec),
+                                transformation = SurfaceTransformation(transformationSpec),
+                                label = { WearText(choiceTitle) }
+                            )
+                        }
+                    }
+                }
             }
-        }
         }
     }
 }

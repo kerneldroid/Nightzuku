@@ -50,6 +50,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Card as WearCard
+import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.Text as WearText
 import moe.shizuku.manager.Helps
@@ -141,23 +144,29 @@ class ShellTutorialActivity : AppActivity() {
             val isTv = moe.shizuku.manager.utils.EnvironmentUtils.isTV(this@ShellTutorialActivity)
             if (isWatch) {
                 moe.shizuku.manager.ui.compose.WearShizukuTheme {
-                    moe.shizuku.manager.ui.compose.WearScreenScaffold { state ->
+                    val transformationSpec = rememberTransformationSpec()
+                    moe.shizuku.manager.ui.compose.WearScreenScaffold { state, contentPadding ->
                         androidx.wear.compose.foundation.lazy.TransformingLazyColumn(
                             state = state,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 32.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            contentPadding = contentPadding,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             item {
                                 moe.shizuku.manager.ui.compose.WearScreenTitle(
                                     icon = Icons.Rounded.Terminal,
-                                    title = stringResource(R.string.home_terminal_title)
+                                    title = stringResource(R.string.home_terminal_title),
+                                    modifier = Modifier.transformedHeight(this, transformationSpec),
+                                    transformation = SurfaceTransformation(transformationSpec)
                                 )
                             }
                             item {
                                 WearCard(
                                     onClick = { CustomTabsHelper.launchUrlOrCopy(this@ShellTutorialActivity, Helps.RISH.get()) },
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .transformedHeight(this, transformationSpec),
+                                    transformation = SurfaceTransformation(transformationSpec)
                                 ) {
                                     WearText(
                                         text = HtmlText(R.string.rish_description, shName),
@@ -168,7 +177,10 @@ class ShellTutorialActivity : AppActivity() {
                             item {
                                 WearCard(
                                     onClick = { openDocumentsTree.launch(null) },
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .transformedHeight(this, transformationSpec),
+                                    transformation = SurfaceTransformation(transformationSpec)
                                 ) {
                                     Column {
                                         WearText(
@@ -186,7 +198,11 @@ class ShellTutorialActivity : AppActivity() {
                             item {
                                 WearCard(
                                     onClick = {},
-                                    modifier = Modifier.fillMaxWidth()
+                                    enabled = false,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .transformedHeight(this, transformationSpec),
+                                    transformation = SurfaceTransformation(transformationSpec)
                                 ) {
                                     WearText(
                                         text = "2. " + HtmlText(R.string.terminal_tutorial_2, shName),
@@ -197,7 +213,11 @@ class ShellTutorialActivity : AppActivity() {
                             item {
                                 WearCard(
                                     onClick = {},
-                                    modifier = Modifier.fillMaxWidth()
+                                    enabled = false,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .transformedHeight(this, transformationSpec),
+                                    transformation = SurfaceTransformation(transformationSpec)
                                 ) {
                                     WearText(
                                         text = "3. " + HtmlText(R.string.terminal_tutorial_3, "sh $shName"),

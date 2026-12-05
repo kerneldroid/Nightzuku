@@ -15,20 +15,52 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 import androidx.tv.material3.Text as TvText
+import androidx.wear.compose.material3.AlertDialog as WearAlertDialog
+import androidx.wear.compose.material3.AlertDialogDefaults as WearAlertDialogDefaults
+import androidx.wear.compose.material3.Text as WearText
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ui.compose.TvActionButton
 import moe.shizuku.manager.ui.compose.TvDialog
 import moe.shizuku.manager.ui.compose.TvShizukuTheme
+import moe.shizuku.manager.ui.compose.WearShizukuTheme
 import moe.shizuku.manager.utils.EnvironmentUtils
 
 @Composable
 fun StubNoticeDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val isWatch = EnvironmentUtils.isWatch(context)
     val isTv = EnvironmentUtils.isTV(context)
 
-    if (isTv) {
+    if (isWatch) {
+        WearShizukuTheme {
+            WearAlertDialog(
+                visible = true,
+                onDismissRequest = onDismiss,
+                title = {
+                    WearText(
+                        text = stringResource(R.string.stub_notice_title),
+                        textAlign = TextAlign.Center
+                    )
+                },
+                text = {
+                    WearText(
+                        text = stringResource(R.string.stub_notice_message),
+                        textAlign = TextAlign.Center
+                    )
+                },
+                edgeButton = {
+                    WearAlertDialogDefaults.EdgeButton(
+                        onClick = onDismiss
+                    ) {
+                        WearText(stringResource(R.string.stub_notice_confirm))
+                    }
+                }
+            )
+        }
+    } else if (isTv) {
         val confirmFocusRequester = remember { FocusRequester() }
         TvShizukuTheme(wrapSurface = false) {
             TvDialog(
