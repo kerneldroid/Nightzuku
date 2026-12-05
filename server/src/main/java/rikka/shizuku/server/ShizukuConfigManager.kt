@@ -586,11 +586,14 @@ class ShizukuConfigManager : ConfigManager() {
         internal fun toJson(config: ShizukuConfig): String = GSON_OUT.toJson(config)
 
         @JvmStatic
-        fun load(): ShizukuConfig {
+        fun load(): ShizukuConfig = loadFrom(ATOMIC_FILE)
+
+        @JvmStatic
+        internal fun loadFrom(atomicFile: AtomicFile): ShizukuConfig {
             val stream: FileInputStream = try {
-                ATOMIC_FILE.openRead()
+                atomicFile.openRead()
             } catch (_: FileNotFoundException) {
-                ConfigManager.LOGGER.i("no existing config file " + ATOMIC_FILE.baseFile + "; starting empty")
+                ConfigManager.LOGGER.i("no existing config file " + atomicFile.baseFile + "; starting empty")
                 return ShizukuConfig()
             }
 
@@ -610,10 +613,13 @@ class ShizukuConfigManager : ConfigManager() {
         }
 
         @JvmStatic
-        internal fun writeJson(json: String): Boolean {
-            synchronized(ATOMIC_FILE) {
+        internal fun writeJson(json: String): Boolean = writeJsonTo(ATOMIC_FILE, json)
+
+        @JvmStatic
+        internal fun writeJsonTo(atomicFile: AtomicFile, json: String): Boolean {
+            synchronized(atomicFile) {
                 val stream: FileOutputStream = try {
-                    ATOMIC_FILE.startWrite()
+                    atomicFile.startWrite()
                 } catch (e: IOException) {
                     ConfigManager.LOGGER.w("failed to write state: $e")
                     return false
@@ -629,12 +635,12 @@ class ShizukuConfigManager : ConfigManager() {
                     }
                     runCatching { Os.fchmod(stream.fd, MODE_0600) }
 
-                    ATOMIC_FILE.finishWrite(stream)
+                    atomicFile.finishWrite(stream)
                     ConfigManager.LOGGER.v("config saved")
                     true
                 } catch (tr: Throwable) {
-                    ConfigManager.LOGGER.w(tr, "can't save %s, restoring backup.", ATOMIC_FILE.baseFile)
-                    ATOMIC_FILE.failWrite(stream)
+                    ConfigManager.LOGGER.w(tr, "can't save %s, restoring backup.", atomicFile.baseFile)
+                    atomicFile.failWrite(stream)
                     false
                 }
             }

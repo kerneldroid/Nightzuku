@@ -115,10 +115,11 @@ object SmartLogManager {
      * Automatically clears stale diagnostic snapshots when the Manager APK is updated so
      * pre-update errors (e.g. from older starter/server builds) do not linger in Debug Logs.
      */
-    private fun autoClearStaleLogsOnAppUpdate(context: Context) {
+    internal fun autoClearStaleLogsOnAppUpdate(context: Context) {
         val currentSig = runCatching {
             val pi = context.packageManager.getPackageInfo(context.packageName, 0)
-            "${BuildConfig.VERSION_CODE}:${pi.lastUpdateTime}"
+            val versionName = pi.versionName ?: BuildConfig.VERSION_NAME
+            "${BuildConfig.VERSION_CODE}:$versionName:${pi.lastUpdateTime}"
         }.getOrNull() ?: return
 
         val prefs = runCatching { ShizukuSettings.getPreferences() }.getOrNull() ?: return
@@ -129,6 +130,29 @@ object SmartLogManager {
         if (previousSig != currentSig) {
             prefs.edit().putString(PREF_LAST_APP_UPDATE_SIG, currentSig).apply()
         }
+    }
+
+    internal fun resetForTesting(context: Context) {
+        val ctx = context.applicationContext ?: context
+        synchronized(lock) {
+            snapshots.clear()
+            runCatching { resolveStorageFile(ctx).delete() }
+            for (spoolFile in resolveAccessibleSpoolFiles(ctx)) {
+                runCatching { if (spoolFile.exists()) spoolFile.delete() }
+            }
+        }
+        serverQprAudit = null
+        appContext = ctx
+        initialized.set(false)
+        runCatching {
+            ShizukuSettings.getPreferences().edit()
+                .remove(PREF_SEEN_SIGNATURES)
+                .remove(PREF_LAST_EXIT_INFO_TS)
+                .remove(PREF_UNCLEAN_EXIT_COUNT)
+                .remove(PREF_LAST_APP_UPDATE_SIG)
+                .commit()
+        }
+        _uiState.value = SmartLogUiState()
     }
 
     private fun resolveStorageFile(context: Context): File {
@@ -671,6 +695,7 @@ object SmartLogManager {
                 .putInt(PREF_UNCLEAN_EXIT_COUNT, 0)
                 .apply()
         }
+        refreshUiState()
         scope.launch {
             val binder = runCatching { Shizuku.getBinder() }.getOrNull()
             if (binder != null && binder.pingBinder()) {
