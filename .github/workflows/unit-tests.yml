@@ -57,6 +57,7 @@ jobs:
       - name: Run Rust native and LAN starter unit tests
         if: ${{ (inputs.suite || 'all') == 'all' || inputs.suite == 'rust' }}
         run: |
+          cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
           cargo test --manifest-path rust/Cargo.toml --workspace --locked
           cargo test --manifest-path tools/nightzuku-lan-starter/Cargo.toml
 
@@ -86,7 +87,7 @@ jobs:
 
       - name: Run JVM & Robolectric Unit Tests (:shared, :common, :nightdog, :server, :manager)
         if: ${{ (inputs.suite || 'all') == 'all' || inputs.suite == 'jvm' }}
-        run: ./gradlew -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2 :shared:testDebugUnitTest :common:testDebugUnitTest :nightdog:testDebugUnitTest :server:testDebugUnitTest :manager:testDebugUnitTest --continue
+        run: ./gradlew -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2 :shared:testDebugUnitTest :common:testDebugUnitTest :nightdog:testDebugUnitTest :server:testDebugUnitTest :manager:testDebugUnitTest :manager:lintDebug --continue
 
       - name: Upload Unit Test Reports
         if: always() && ((inputs.suite || 'all') == 'all' || inputs.suite == 'jvm')

@@ -55,6 +55,22 @@ object NightDog {
     private val rebindAttempts = ConcurrentHashMap<String, Int>()
     private val pendingRebinds = ConcurrentHashMap.newKeySet<String>()
 
+    @Volatile
+    internal var serviceLookup: (String) -> IBinder? = { name -> ServiceManager.getService(name) }
+
+    @Volatile
+    internal var processTerminator: (Int) -> Unit = { pid -> Process.killProcess(pid) }
+
+    internal fun getWatchdogLooperForTest(): Looper? = watchdogThread?.looper
+
+    internal fun resetForTest() {
+        stop()
+        totalRebinds.set(0)
+        beatCount.set(0L)
+        serviceLookup = { name -> ServiceManager.getService(name) }
+        processTerminator = { pid -> Process.killProcess(pid) }
+    }
+
     @JvmOverloads
     fun start(
         timeoutMs: Long = DEFAULT_TIMEOUT_MS,
@@ -177,7 +193,7 @@ object NightDog {
     private fun linkToServices(critical: Boolean, vararg names: String) {
         for (name in names) {
             if (!started.get()) return
-            val binder = ServiceManager.getService(name)
+            val binder = serviceLookup(name)
             if (binder == null || !binder.pingBinder() || !linkTo(name, binder)) {
                 if (critical) {
                     Log.w(TAG, "Initial bind to '$name' unavailable, scheduling rebind")
@@ -232,7 +248,7 @@ object NightDog {
         if (!started.get()) return
 
         val attempts = rebindAttempts.getOrDefault(name, 0)
-        val binder = ServiceManager.getService(name)
+        val binder = serviceLookup(name)
         if (binder != null && binder.pingBinder() && linkTo(name, binder)) {
             totalRebinds.incrementAndGet()
             Log.i(TAG, "System service recovered: $name (after ${attempts + 1} attempt(s))")
@@ -295,7 +311,7 @@ object NightDog {
         for (name in OPTIONAL_SERVICES) {
             if (!started.get()) return
             val currentlyBound = bindings[name] != null
-            val availableInServiceManager = ServiceManager.getService(name) != null
+            val availableInServiceManager = serviceLookup(name) != null
             checkServiceBinding(name, scheduleIfUnbound = currentlyBound || availableInServiceManager)
         }
 
@@ -347,9 +363,10 @@ object NightDog {
     private fun terminateForRecovery(reason: String) {
         try {
             listener?.onFatalFault(reason)
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            Log.w(TAG, "Listener onFatalFault($reason) threw", t)
         }
         stop()
-        Process.killProcess(Process.myPid())
+        processTerminator(Process.myPid())
     }
 }

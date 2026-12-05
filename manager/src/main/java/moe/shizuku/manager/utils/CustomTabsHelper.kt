@@ -1,5 +1,7 @@
 package moe.shizuku.manager.utils
 
+import moe.shizuku.manager.utils.Logger.LOGGER
+
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -77,7 +79,8 @@ object CustomTabsHelper {
                         .setMessage(HtmlCompat.fromHtml(context.getString(R.string.toast_copied_to_clipboard_with_text, url)))
                         .setPositiveButton(android.R.string.ok, null)
                         .show()
-                } catch (ignored: Throwable) {
+                } catch (e: Throwable) {
+                    LOGGER.w("Failed to display fallback browser dialog", e)
                 }
             }
         }

@@ -5,6 +5,10 @@
 
 package moe.shizuku.manager.management
 
+import moe.shizuku.manager.utils.Logger.LOGGER
+
+import kotlinx.coroutines.CancellationException
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
@@ -549,7 +553,10 @@ internal fun DeepAppControlScreen(
                 if (serverUid != null && serverUid != 0) {
                     onAdbLimited()
                 }
-            } catch (_: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                LOGGER.w("Privileged management action failed", e)
             }
         }
     }

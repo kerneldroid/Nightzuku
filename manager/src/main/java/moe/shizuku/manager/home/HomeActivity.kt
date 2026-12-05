@@ -1,5 +1,7 @@
 package moe.shizuku.manager.home
 
+import moe.shizuku.manager.utils.Logger.LOGGER
+
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -192,7 +194,8 @@ abstract class HomeActivity : AppActivity() {
                                     moe.shizuku.manager.adb.AdbSettings.applyOnStopPolicy(appCtx)
                                     try {
                                         Shizuku.exit()
-                                    } catch (_: Throwable) {
+                                    } catch (e: Throwable) {
+                                        LOGGER.w("Shizuku.exit failed during stop", e)
                                     }
                                 }.start()
                             }

@@ -1,5 +1,7 @@
 package moe.shizuku.manager.adb
 
+import androidx.core.content.ContextCompat
+
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
@@ -66,7 +68,8 @@ object AdbPairingAutoDetect {
     fun submit(context: Context, code: String, host: String?, port: Int?) {
         disarm(context)
         runCatching {
-            context.startForegroundService(
+            ContextCompat.startForegroundService(
+                context,
                 AdbPairingService.autoPairIntent(
                     context,
                     host?.takeIf { it.isNotBlank() } ?: "127.0.0.1",

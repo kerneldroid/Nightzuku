@@ -5,6 +5,8 @@
 
 package moe.shizuku.manager.home
 
+import moe.shizuku.manager.utils.Logger.LOGGER
+
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
@@ -186,7 +188,11 @@ fun HomeAdbDiscoveryDialog(
         val intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
         intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         intent.putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
-        try { context.startActivity(intent) } catch (_: ActivityNotFoundException) {}
+        try {
+            context.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            LOGGER.w("Developer options activity not found", e)
+        }
     }
 
     DisposableEffect(Unit) {

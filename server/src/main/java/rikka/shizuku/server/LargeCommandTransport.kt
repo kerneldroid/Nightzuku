@@ -4,6 +4,7 @@ import android.system.Os
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.UUID
+import java.util.concurrent.CancellationException
 import moe.shizuku.starter.ArgvPayloadCodec
 import moe.shizuku.starter.ArgvTrampoline
 import rikka.shizuku.server.util.Logger
@@ -293,7 +294,10 @@ object LargeCommandTransport {
                     sweepStaleFiles(dir)
                     return dir
                 }
-            } catch (_: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                LOGGER.d("Spool directory candidate ${dir.absolutePath} is not usable", t)
             }
         }
         throw IllegalStateException("No writable spool directory available for oversized command transport")

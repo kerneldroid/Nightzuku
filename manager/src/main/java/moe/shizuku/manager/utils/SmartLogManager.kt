@@ -1,5 +1,7 @@
 package moe.shizuku.manager.utils
 
+import moe.shizuku.manager.utils.Logger.LOGGER
+
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
@@ -224,7 +226,8 @@ object SmartLogManager {
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
                 recordCrashSynchronously(context, thread, throwable)
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                LOGGER.d("Failed to record uncaught crash snapshot", e)
             } finally {
                 previous?.uncaughtException(thread, throwable)
             }
@@ -363,7 +366,8 @@ object SmartLogManager {
                 }
                 refreshUiState()
             }
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            LOGGER.d("Failed to persist SmartLog snapshot update", e)
         }
     }
 
@@ -377,7 +381,8 @@ object SmartLogManager {
                     snapshots.clear()
                     snapshots.addAll(merged)
                 }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                LOGGER.d("Failed to load local SmartLog snapshots", e)
             }
         }
         refreshUiState()
@@ -388,7 +393,8 @@ object SmartLogManager {
             val file = resolveStorageFile(context)
             file.parentFile?.mkdirs()
             SmartLogEngine.writeSpool(file, snapshots)
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            LOGGER.d("Failed to persist local SmartLog snapshots", e)
         }
     }
 
@@ -472,7 +478,8 @@ object SmartLogManager {
             if (binder.transact(ServerConstants.BINDER_TRANSACTION_clearSmartLogs, data, reply, 0)) {
                 reply.readException()
             }
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            LOGGER.d("Failed to clear server SmartLogs via binder", e)
         } finally {
             data.recycle()
             reply.recycle()
@@ -492,7 +499,11 @@ object SmartLogManager {
         extraDetails: String? = null
     ) {
         scope.launch {
-            val rustNativeLog = runCatching { AdbPairingClient.consumeNativeErrorLog() }.getOrDefault("")
+            val rustNativeLog = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching { AdbPairingClient.consumeNativeErrorLog() }.getOrDefault("")
+            } else {
+                ""
+            }
             val details = buildString {
                 appendLine("Pairing Stage: $stage")
                 appendLine("Target Endpoint: ${host ?: "unknown"}:$port")

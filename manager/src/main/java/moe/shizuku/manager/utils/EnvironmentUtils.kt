@@ -27,7 +27,7 @@ object EnvironmentUtils {
         val userId = UserHandleCompat.myUserId()
         return when (PlatformUsers.isHeadlessSystemUserMode()) {
             false -> userId == 0
-            true -> userId > 0 && runCatching {
+            true -> userId > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && runCatching {
                 context.getSystemService(UserManager::class.java)?.isAdminUser == true
             }.getOrDefault(false)
             null -> false

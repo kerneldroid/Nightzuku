@@ -2,6 +2,7 @@ package rikka.shizuku.server
 
 import android.content.pm.PackageInfo
 import java.io.File
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import kerneldroid.nightzuku.util.PackageSignatureVerifier
 import moe.shizuku.starter.ServiceStarter
@@ -43,7 +44,10 @@ class ShizukuUserServiceManager : UserServiceManager() {
         for (record in records) {
             try {
                 record.removeSelf()
-            } catch (_: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                UserServiceManager.LOGGER.w(t, "Failed to remove UserService %s during removeAllUserServices", record.token)
             }
         }
     }
@@ -73,7 +77,10 @@ class ShizukuUserServiceManager : UserServiceManager() {
                 matchedAny = true
                 try {
                     record.removeSelf()
-                } catch (_: Throwable) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    UserServiceManager.LOGGER.w(t, "Failed to remove UserService %s for uid=%d", record.token, uid)
                 }
             }
         }
@@ -134,7 +141,10 @@ class ShizukuUserServiceManager : UserServiceManager() {
                 )
                 try {
                     record.removeSelf()
-                } catch (_: Throwable) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    UserServiceManager.LOGGER.w(t, "Failed to terminate UserService %s for uid=%d", record.token, uid)
                 }
             }
         }
@@ -238,7 +248,10 @@ class ShizukuUserServiceManager : UserServiceManager() {
                 )
                 try {
                     record.removeSelf()
-                } catch (_: Throwable) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    UserServiceManager.LOGGER.w(t, "Failed to remove rejected UserService %s", token)
                 }
                 return false
             }

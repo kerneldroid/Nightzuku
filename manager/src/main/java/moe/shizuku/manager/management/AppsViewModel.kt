@@ -248,7 +248,8 @@ class AppsViewModel(context: Context) : ViewModel() {
                                 } else {
                                     AuthorizationManager.revoke(row.packageName, row.uid)
                                 }
-                            } catch (_: SecurityException) {
+                            } catch (e: SecurityException) {
+                                Log.w(TAG, "SecurityException updating ${row.packageName}", e)
                             }
                         }
                     }

@@ -1,6 +1,7 @@
 package rikka.shizuku.server
 
 import android.os.IBinder
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import moe.shizuku.server.IShizukuApplication
 
@@ -29,7 +30,10 @@ class ShizukuClientManager(
         if (oldApp != null && oldDeath != null) {
             try {
                 oldApp.asBinder().unlinkToDeath(oldDeath, 0)
-            } catch (_: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Service.LOGGER.d("unlinkToDeath failed while replacing legacy client uid=$uid pid=$pid", t)
             }
         }
 
@@ -75,7 +79,10 @@ class ShizukuClientManager(
         if (oldApp != null && oldDeath != null) {
             try {
                 oldApp.asBinder().unlinkToDeath(oldDeath, 0)
-            } catch (_: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Service.LOGGER.d("unlinkToDeath failed after client death uid=$uid pid=$pid", t)
             }
         }
         var removedRecord: ClientRecord? = null

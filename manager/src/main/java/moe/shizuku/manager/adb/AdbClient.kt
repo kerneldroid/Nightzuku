@@ -204,8 +204,9 @@ class AdbClient @JvmOverloads constructor(
                             break
                         }
                     }
-                } catch (_: IOException) {
+                } catch (e: IOException) {
                     // adbd closes the connection while restarting into TCP mode.
+                    Log.d(TAG, "ADB connection closed while restarting into TCP mode", e)
                 }
             }
             A_CLSE -> {

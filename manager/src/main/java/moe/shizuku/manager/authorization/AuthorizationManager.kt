@@ -1,5 +1,7 @@
 package moe.shizuku.manager.authorization
 
+import moe.shizuku.manager.utils.Logger.LOGGER
+
 import android.content.pm.PackageInfo
 import android.os.Bundle
 import android.os.Parcel
@@ -188,7 +190,8 @@ object AuthorizationManager {
                         signerSha256 = bundle.getString("signerSha256").orEmpty()
                     )
                 }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                LOGGER.w("Failed to query client authorization info from server", e)
             } finally {
                 reply.recycle()
                 data.recycle()

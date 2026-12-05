@@ -18,7 +18,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object HiddenApiIntrospector {
 
+    private const val TAG = "HiddenApiIntrospector"
+
     private val hiddenApiExempted = AtomicBoolean(false)
+
+    private fun logDebug(message: String, error: Throwable) {
+        runCatching { android.util.Log.d(TAG, message, error) }
+    }
     private val exemptionLock = Any()
 
     private val PRIMITIVE_OR_COMMON = setOf(
@@ -54,7 +60,8 @@ object HiddenApiIntrospector {
                 if (ok) {
                     exempted = true
                 }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                logDebug("HiddenApiBypass.setHiddenApiExemptions unavailable", e)
             }
 
             // 2. Fallback via dalvik.system.VMRuntime only when HiddenApiBypass did not succeed.
@@ -71,7 +78,8 @@ object HiddenApiIntrospector {
                         setExemptions.invoke(runtime, arrayOf("L"))
                         exempted = true
                     }
-                } catch (_: Throwable) {
+                } catch (e: Throwable) {
+                    logDebug("VMRuntime.setHiddenApiExemptions fallback failed", e)
                 }
             }
 
@@ -104,7 +112,8 @@ object HiddenApiIntrospector {
                         }
                     }
                 }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                logDebug("HiddenApiBypass.getDeclaredMethods unavailable for ${clazz.name}", e)
             }
         }
 

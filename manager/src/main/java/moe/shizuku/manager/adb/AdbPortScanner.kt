@@ -121,6 +121,7 @@ class AdbPortScanner(
             }
         } catch (_: InterruptedException) {
             // Expected on stop()
+            Thread.currentThread().interrupt()
         } catch (t: Throwable) {
             log?.invoke("scan: stopped/failed: $t")
         } finally {

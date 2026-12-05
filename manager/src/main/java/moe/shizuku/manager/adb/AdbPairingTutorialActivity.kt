@@ -5,6 +5,8 @@
 
 package moe.shizuku.manager.adb
 
+import moe.shizuku.manager.utils.Logger.LOGGER
+
 import android.app.AppOpsManager
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationManager
@@ -230,7 +232,8 @@ class AdbPairingTutorialActivity : AppActivity() {
         intent.putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
         try {
             startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
+        } catch (e: ActivityNotFoundException) {
+            LOGGER.w("Developer options activity not found", e)
         }
     }
 
@@ -239,7 +242,8 @@ class AdbPairingTutorialActivity : AppActivity() {
         intent.putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         try {
             startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
+        } catch (e: ActivityNotFoundException) {
+            LOGGER.w("Notification settings activity not found", e)
         }
     }
 

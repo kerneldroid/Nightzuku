@@ -1,5 +1,7 @@
 package moe.shizuku.manager.utils
 
+import moe.shizuku.manager.utils.Logger.LOGGER
+
 import android.annotation.SuppressLint
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
@@ -95,6 +97,7 @@ object ShizukuSystemApis {
                     }
                 }
             } catch (e: Throwable) {
+                LOGGER.d("Failed to resolve reflective IPackageManager methods", e)
             }
         }
         return sPackageManager
@@ -139,6 +142,7 @@ object ShizukuSystemApis {
                     }
                 }
             } catch (e: Throwable) {
+                LOGGER.d("Failed to resolve reflective IPermissionManager methods", e)
             }
         }
         return sPermissionManager
@@ -279,8 +283,9 @@ object ShizukuSystemApis {
             return PermissionManagerApis.checkPermission(permName, pkgName, userId)
         } catch (tr: RemoteException) {
             throw RuntimeException(tr.message, tr)
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
             // Fall through to reflective IPermissionManager / IPackageManager resolution for Android 15-17
+            LOGGER.d("PermissionManagerApis.checkPermission failed, falling back to reflection", e)
         }
 
         try {
@@ -299,7 +304,8 @@ object ShizukuSystemApis {
             }
         } catch (e: SecurityException) {
             throw e
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            LOGGER.d("Reflective IPermissionManager.checkPermission failed", e)
         }
 
         try {
@@ -311,7 +317,8 @@ object ShizukuSystemApis {
             }
         } catch (e: SecurityException) {
             throw e
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            LOGGER.d("Reflective IPackageManager.checkPermission failed", e)
         }
 
         return PackageManager.PERMISSION_DENIED
@@ -328,8 +335,9 @@ object ShizukuSystemApis {
             throw e
         } catch (tr: RemoteException) {
             throw RuntimeException(tr.message, tr)
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
             // Fall through to reflective IPermissionManager invocation for Android 15-17
+            LOGGER.d("PermissionManagerApis.grantRuntimePermission failed, falling back to reflection", e)
         }
 
         val pm = getPermissionManager() ?: return
@@ -348,8 +356,9 @@ object ShizukuSystemApis {
             throw e
         } catch (tr: RemoteException) {
             throw RuntimeException(tr.message, tr)
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
             // Fall through to reflective IPermissionManager invocation for Android 15-17
+            LOGGER.d("PermissionManagerApis.revokeRuntimePermission failed, falling back to reflection", e)
         }
 
         val pm = getPermissionManager() ?: return

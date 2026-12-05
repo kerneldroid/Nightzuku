@@ -133,7 +133,8 @@ class ShizukuManagerProvider : NightProvider() {
                 data.writeInt(targetUid)
                 data.writeInt(targetPid)
                 serverBinder.transact(BINDER_TRANSACTION_REQUEST_BINDER_FOR_CLIENT, data, reply, 0)
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                LOGGER.w(e, "Failed to request binder for client uid=%d pid=%d", targetUid, targetPid)
             } finally {
                 reply.recycle()
                 data.recycle()

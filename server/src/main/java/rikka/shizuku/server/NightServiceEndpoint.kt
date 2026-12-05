@@ -8,6 +8,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Parcelable
 import android.os.RemoteException
 import android.os.SystemProperties
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import kerneldroid.nightzuku.api.NightProtocol
 import moe.shizuku.server.IShizukuApplication
@@ -354,7 +355,10 @@ class NightServiceEndpoint(
         if (oldBinder != null && oldDeath != null) {
             try {
                 oldBinder.unlinkToDeath(oldDeath, 0)
-            } catch (_: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                logger.d("unlinkToDeath failed while removing Night callback for pid=$pid", t)
             }
         }
     }

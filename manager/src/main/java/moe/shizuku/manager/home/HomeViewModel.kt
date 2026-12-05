@@ -52,7 +52,7 @@ class HomeViewModel : ViewModel() {
                 val status = load()
                 _serviceStatus.postValue(Resource.success(status))
             } catch (e: CancellationException) {
-
+                throw e
             } catch (e: Throwable) {
                 SmartLogManager.recordManagerError("HOME_STATUS_RELOAD", "Failed to query service status", e)
                 _serviceStatus.postValue(Resource.error(e, ServiceStatus()))

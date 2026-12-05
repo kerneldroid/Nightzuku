@@ -29,9 +29,6 @@
     <uses-feature
         android:name="android.hardware.touchscreen"
         android:required="false" />
-    <uses-feature
-        android:name="android.hardware.type.watch"
-        android:required="false" />
 
     <permission-group
         android:name="kerneldroid.nightzuku.permission-group.API"

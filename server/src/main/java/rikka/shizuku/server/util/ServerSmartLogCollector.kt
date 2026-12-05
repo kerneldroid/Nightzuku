@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import java.io.File
+import java.util.concurrent.CancellationException
 import kerneldroid.nightzuku.util.HiddenApiIntrospector
 import kerneldroid.nightzuku.util.SmartLogEngine
 import kerneldroid.nightzuku.util.SmartLogEngine.SmartLogSnapshot
@@ -49,7 +50,10 @@ object ServerSmartLogCollector {
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
                 recordServerCrash(thread, throwable)
-            } catch (_: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                LOGGER.w(t, "Failed to record uncaught server crash")
             } finally {
                 previous?.uncaughtException(thread, throwable)
             }
@@ -207,12 +211,18 @@ object ServerSmartLogCollector {
                 serialized,
                 extras
             )
-        } catch (_: Throwable) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            LOGGER.d("Best-effort SmartLog push to manager failed", t)
         } finally {
             if (provider != null) {
                 try {
                     ActivityManagerApis.removeContentProviderExternal(authority, token)
-                } catch (_: Throwable) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    LOGGER.d("Failed to release manager content provider $authority", t)
                 }
             }
         }
