@@ -1,5 +1,6 @@
 package rikka.shizuku.server
 
+import java.io.File
 import kerneldroid.nightzuku.util.SmartLogEngine
 import rikka.shizuku.server.util.Android17Compat
 
@@ -39,5 +40,20 @@ object ManagerIdentity {
         }
         SmartLogEngine.setManagerPackage(packageName, ownerUserId)
         return packageName
+    }
+
+    /**
+     * Verifies that the resolved manager APK matches the exact APK loaded by the starter process
+     * via `CLASSPATH`. Enforced unconditionally for all users (including user 0) so a rogue
+     * package declaring the discovery authority cannot become the trusted manager baseline.
+     */
+    @JvmStatic
+    fun matchesStarterApk(classPath: String?, managerSourceDir: String?): Boolean {
+        if (classPath.isNullOrBlank() || managerSourceDir.isNullOrBlank()) {
+            return false
+        }
+        return runCatching {
+            File(classPath.trim()).canonicalFile == File(managerSourceDir.trim()).canonicalFile
+        }.getOrDefault(false)
     }
 }
