@@ -4,25 +4,28 @@ package moe.shizuku.manager.management
 
 import android.content.pm.PackageInfo
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -33,15 +36,19 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
-import androidx.tv.material3.Surface as TvSurface
-import androidx.tv.material3.SurfaceDefaults as TvSurfaceDefaults
+import androidx.tv.material3.Switch as TvSwitch
 import androidx.tv.material3.Text as TvText
 import kerneldroid.nightzuku.util.LabelSanitizer
 import moe.shizuku.manager.R
 import moe.shizuku.manager.authorization.AuthorizationManager
+import moe.shizuku.manager.ui.compose.ShizukuIcon
 import moe.shizuku.manager.ui.compose.TvActionCard
 import moe.shizuku.manager.ui.compose.TvBackButton
 import moe.shizuku.manager.ui.compose.TvMenuButton
+import moe.shizuku.manager.ui.compose.TvSectionHeader
+import moe.shizuku.manager.ui.compose.TvShapes
+import moe.shizuku.manager.ui.compose.TvStaticCard
+import moe.shizuku.manager.ui.compose.TvStatusTag
 import moe.shizuku.manager.ui.compose.TvTwoPaneLayout
 import moe.shizuku.manager.utils.ShizukuSystemApis
 import moe.shizuku.manager.utils.UserHandleCompat
@@ -55,6 +62,12 @@ fun TvApplicationManagementScreen(
     onSelectAll: (Boolean) -> Unit
 ) {
     val initialFocusRequester = remember { FocusRequester() }
+    val authorizedCount = remember(packages, tick) {
+        packages.count { pkg ->
+            val uid = pkg.applicationInfo?.uid ?: return@count false
+            AuthorizationManager.granted(pkg.packageName, uid)
+        }
+    }
 
     LaunchedEffect(packages.isEmpty()) {
         runCatching { initialFocusRequester.requestFocus() }
@@ -62,6 +75,13 @@ fun TvApplicationManagementScreen(
 
     TvTwoPaneLayout(
         title = stringResource(R.string.home_app_management_title),
+        subtitle = if (packages.isNotEmpty()) {
+            "${stringResource(R.string.tv_app_authorized)}: $authorizedCount / ${packages.size}"
+        } else {
+            null
+        },
+        headerIcon = R.drawable.ic_system_icon,
+        statusAccentColor = TvMaterialTheme.colorScheme.onSurfaceVariant,
         sidebarContent = {
             TvBackButton(
                 onClick = onNavigateUp,
@@ -73,6 +93,7 @@ fun TvApplicationManagementScreen(
             )
 
             if (packages.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
                 TvMenuButton(
                     icon = R.drawable.ic_server_ok_24dp,
                     label = R.string.app_management_select_all,
@@ -88,27 +109,70 @@ fun TvApplicationManagementScreen(
     ) {
         if (packages.isEmpty()) {
             Box(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 28.dp, top = 28.dp, end = 48.dp, bottom = 32.dp),
                 contentAlignment = Alignment.Center
             ) {
-                TvText(
-                    text = stringResource(R.string.home_app_management_empty),
-                    style = TvMaterialTheme.typography.headlineSmall
-                )
+                TvStaticCard(
+                    shape = TvShapes.Card,
+                    modifier = Modifier.fillMaxWidth(0.70f)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 28.dp, vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(TvShapes.IconBox)
+                                .background(TvMaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            ShizukuIcon(
+                                icon = R.drawable.ic_outline_info_24,
+                                modifier = Modifier.size(24.dp),
+                                tint = TvMaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TvText(
+                            text = stringResource(R.string.home_app_management_empty),
+                            style = TvMaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(300.dp),
+            LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 32.dp, end = 32.dp, bottom = 32.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                contentPadding = PaddingValues(start = 28.dp, top = 28.dp, end = 48.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TvSectionHeader(text = stringResource(R.string.home_app_management_title))
+                        TvStatusTag(
+                            label = "$authorizedCount / ${packages.size}",
+                            accent = authorizedCount > 0
+                        )
+                    }
+                }
+
                 itemsIndexed(
                     items = packages,
                     key = { _, pkg -> "${pkg.packageName}:${pkg.applicationInfo?.uid ?: 0}" }
                 ) { index, pkg ->
-                    TvAppCard(
+                    TvAppRow(
                         packageInfo = pkg,
                         tick = tick,
                         modifier = if (index == 0) {
@@ -125,7 +189,7 @@ fun TvApplicationManagementScreen(
 }
 
 @Composable
-private fun TvAppCard(
+private fun TvAppRow(
     packageInfo: PackageInfo,
     tick: Int,
     modifier: Modifier = Modifier,
@@ -155,33 +219,29 @@ private fun TvAppCard(
         }
     }
     val icon = remember(packageName) {
-        applicationInfo.loadIcon(pm).toBitmap(width = 96, height = 96).asImageBitmap()
+        applicationInfo.loadIcon(pm).toBitmap(width = 88, height = 88).asImageBitmap()
     }
 
     TvActionCard(
         onClick = onClick,
         modifier = modifier,
         selected = granted,
-        shape = TvMaterialTheme.shapes.large
+        shape = TvShapes.ListItem
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            TvSurface(
-                modifier = Modifier.size(48.dp),
-                shape = CircleShape,
-                colors = TvSurfaceDefaults.colors(containerColor = TvMaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Image(
-                    bitmap = icon,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+            Image(
+                bitmap = icon,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(TvShapes.IconBox)
+            )
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -189,7 +249,7 @@ private fun TvAppCard(
                 TvText(
                     text = title,
                     style = TvMaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -200,17 +260,21 @@ private fun TvAppCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                TvText(
-                    text = stringResource(
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                TvStatusTag(
+                    label = stringResource(
                         if (granted) R.string.tv_app_authorized else R.string.tv_app_denied
                     ),
-                    style = TvMaterialTheme.typography.labelSmall,
-                    color = if (granted) {
-                        TvMaterialTheme.colorScheme.primary
-                    } else {
-                        TvMaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    fontWeight = FontWeight.Bold
+                    accent = granted
+                )
+                TvSwitch(
+                    checked = granted,
+                    onCheckedChange = null,
+                    modifier = Modifier.focusProperties { canFocus = false }
                 )
             }
         }

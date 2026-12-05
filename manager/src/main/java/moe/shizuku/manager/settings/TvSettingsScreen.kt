@@ -17,14 +17,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
-import androidx.tv.material3.Text as TvText
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings.LaunchMethod
 import moe.shizuku.manager.ui.compose.TvBackButton
+import moe.shizuku.manager.ui.compose.TvSectionHeader
 import moe.shizuku.manager.ui.compose.TvSettingsClickRow
 import moe.shizuku.manager.ui.compose.TvSettingsToggleRow
 import moe.shizuku.manager.ui.compose.TvTwoPaneLayout
@@ -109,19 +108,28 @@ fun TvSettingsScreen(
             stringResource(R.string.settings_boot_method_wireless)
     }
 
+    val statusAccentColor = if (serverRunning && securityPolicy.accessPaused) {
+        TvMaterialTheme.colorScheme.error
+    } else {
+        TvMaterialTheme.colorScheme.onSurfaceVariant
+    }
+
     TvTwoPaneLayout(
         title = stringResource(R.string.settings_title),
+        subtitle = stringResource(R.string.app_name),
+        headerIcon = R.drawable.ic_action_settings_24dp,
+        statusAccentColor = statusAccentColor,
         sidebarContent = {
             TvBackButton(onClick = onNavigateUp)
         }
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 32.dp, end = 32.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(start = 28.dp, top = 28.dp, end = 48.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                TvSettingsGroupTitle(stringResource(R.string.settings_startup))
+                TvSectionHeader(text = stringResource(R.string.settings_startup))
             }
             item {
                 TvSettingsToggleRow(
@@ -153,7 +161,10 @@ fun TvSettingsScreen(
 
             if (startOnBoot && !(bootLaunchMethod == LaunchMethod.ROOT && isRooted)) {
                 item {
-                    TvSettingsGroupTitle(stringResource(R.string.settings_startup_wireless_options))
+                    TvSectionHeader(
+                        text = stringResource(R.string.settings_startup_wireless_options),
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
                 }
                 item {
                     TvSettingsClickRow(
@@ -191,7 +202,10 @@ fun TvSettingsScreen(
             }
 
             item {
-                TvSettingsGroupTitle(stringResource(R.string.settings_adb_options_section))
+                TvSectionHeader(
+                    text = stringResource(R.string.settings_adb_options_section),
+                    modifier = Modifier.padding(top = 12.dp)
+                )
             }
             item {
                 TvSettingsToggleRow(
@@ -236,7 +250,10 @@ fun TvSettingsScreen(
             }
 
             item {
-                TvSettingsGroupTitle(stringResource(R.string.settings_automation))
+                TvSectionHeader(
+                    text = stringResource(R.string.settings_automation),
+                    modifier = Modifier.padding(top = 12.dp)
+                )
             }
             item {
                 TvSettingsToggleRow(
@@ -280,7 +297,10 @@ fun TvSettingsScreen(
 
             if (serverRunning) {
                 item {
-                    TvSettingsGroupTitle(stringResource(R.string.settings_security))
+                    TvSectionHeader(
+                        text = stringResource(R.string.settings_security),
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
                 }
                 item {
                     TvSettingsToggleRow(
@@ -330,7 +350,10 @@ fun TvSettingsScreen(
             }
 
             item {
-                TvSettingsGroupTitle(stringResource(R.string.settings_language))
+                TvSectionHeader(
+                    text = stringResource(R.string.settings_language),
+                    modifier = Modifier.padding(top = 12.dp)
+                )
             }
             item {
                 TvSettingsClickRow(
@@ -346,7 +369,10 @@ fun TvSettingsScreen(
             }
 
             item {
-                TvSettingsGroupTitle(stringResource(R.string.settings_user_interface))
+                TvSectionHeader(
+                    text = stringResource(R.string.settings_user_interface),
+                    modifier = Modifier.padding(top = 12.dp)
+                )
             }
             item {
                 TvSettingsClickRow(
@@ -365,19 +391,24 @@ fun TvSettingsScreen(
                     title = stringResource(R.string.settings_black_night_theme),
                     summary = stringResource(R.string.settings_black_night_theme_summary),
                     checked = blackNightTheme,
-                    onCheckedChange = onBlackNightThemeChange
+                    onCheckedChange = onBlackNightThemeChange,
+                    icon = R.drawable.ic_outline_dark_mode_24
                 )
             }
             item {
                 TvSettingsToggleRow(
                     title = stringResource(R.string.settings_use_system_color),
                     checked = useSystemColor,
-                    onCheckedChange = onUseSystemColorChange
+                    onCheckedChange = onUseSystemColorChange,
+                    icon = R.drawable.ic_outline_light_mode_24
                 )
             }
 
             item {
-                TvSettingsGroupTitle(stringResource(R.string.lab_features_title))
+                TvSectionHeader(
+                    text = stringResource(R.string.lab_features_title),
+                    modifier = Modifier.padding(top = 12.dp)
+                )
             }
             item {
                 TvSettingsClickRow(
@@ -389,15 +420,4 @@ fun TvSettingsScreen(
             }
         }
     }
-}
-
-@Composable
-private fun TvSettingsGroupTitle(title: String) {
-    TvText(
-        text = title,
-        style = TvMaterialTheme.typography.titleMedium,
-        color = TvMaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
-        fontWeight = FontWeight.Bold
-    )
 }

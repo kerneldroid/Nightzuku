@@ -3,9 +3,11 @@
 package moe.shizuku.manager.starter
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -36,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
@@ -46,7 +50,10 @@ import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ui.compose.ShizukuIcon
 import moe.shizuku.manager.ui.compose.TvBackButton
+import moe.shizuku.manager.ui.compose.TvSectionHeader
+import moe.shizuku.manager.ui.compose.TvShapes
 import moe.shizuku.manager.ui.compose.TvStaticCard
+import moe.shizuku.manager.ui.compose.TvStatusTag
 import moe.shizuku.manager.ui.compose.TvTwoPaneLayout
 
 @Composable
@@ -62,6 +69,21 @@ fun TvStarterScreen(
     val scrollStepPx = with(LocalDensity.current) { 120.dp.toPx() }
     var logFocused by remember { mutableStateOf(false) }
 
+    val statusAccentColor = if (failed) {
+        TvMaterialTheme.colorScheme.error
+    } else {
+        TvMaterialTheme.colorScheme.primary
+    }
+    val modeLabel = stringResource(
+        if (startedWithRoot) R.string.home_root_title else R.string.home_wireless_adb_title
+    )
+    val statusLabel = stringResource(
+        if (failed) R.string.notification_service_start_failed else R.string.notification_service_starting
+    )
+    val lineCount = remember(output) {
+        if (output.isBlank()) 0 else output.lines().size
+    }
+
     LaunchedEffect(Unit) {
         runCatching { backFocusRequester.requestFocus() }
     }
@@ -74,6 +96,9 @@ fun TvStarterScreen(
 
     TvTwoPaneLayout(
         title = stringResource(R.string.starter),
+        subtitle = statusLabel,
+        headerIcon = if (startedWithRoot) R.drawable.ic_root_24dp else R.drawable.ic_adb_24dp,
+        statusAccentColor = statusAccentColor,
         sidebarContent = {
             TvBackButton(
                 onClick = onNavigateUp,
@@ -84,17 +109,37 @@ fun TvStarterScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 32.dp, end = 32.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .padding(start = 28.dp, top = 28.dp, end = 48.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            TvStaticCard(danger = failed) {
+            TvStaticCard(
+                danger = failed,
+                accent = !failed,
+                shape = TvShapes.Card
+            ) {
                 TvStarterStatus(
                     failed = failed,
-                    startedWithRoot = startedWithRoot
+                    startedWithRoot = startedWithRoot,
+                    modeLabel = modeLabel,
+                    statusLabel = statusLabel
                 )
             }
 
-            val logShape = TvMaterialTheme.shapes.large
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                TvSectionHeader(text = stringResource(R.string.starter))
+                if (lineCount > 0) {
+                    TvStatusTag(
+                        label = "$lineCount",
+                        accent = logFocused
+                    )
+                }
+            }
+
+            val logShape = TvShapes.Card
             TvSurface(
                 modifier = Modifier
                     .weight(1f)
@@ -132,14 +177,16 @@ fun TvStarterScreen(
                     .focusable(),
                 shape = logShape,
                 colors = TvSurfaceDefaults.colors(
-                    containerColor = TvMaterialTheme.colorScheme.surfaceVariant,
+                    containerColor = TvMaterialTheme.colorScheme.surfaceVariant.copy(
+                        alpha = if (logFocused) 0.44f else 0.28f
+                    ),
                     contentColor = TvMaterialTheme.colorScheme.onSurface
                 ),
                 border = Border(
                     border = if (logFocused) {
-                        BorderStroke(2.5.dp, TvMaterialTheme.colorScheme.primary)
+                        BorderStroke(2.dp, TvMaterialTheme.colorScheme.inverseSurface)
                     } else {
-                        BorderStroke(1.dp, TvMaterialTheme.colorScheme.borderVariant.copy(alpha = 0.45f))
+                        BorderStroke(1.dp, TvMaterialTheme.colorScheme.borderVariant.copy(alpha = 0.26f))
                     },
                     shape = logShape
                 )
@@ -154,6 +201,7 @@ fun TvStarterScreen(
                         text = output.ifBlank { stringResource(R.string.starting_root_shell) },
                         style = TvMaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
+                        lineHeight = 20.sp,
                         color = TvMaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -165,43 +213,59 @@ fun TvStarterScreen(
 @Composable
 private fun TvStarterStatus(
     failed: Boolean,
-    startedWithRoot: Boolean
+    startedWithRoot: Boolean,
+    modeLabel: String,
+    statusLabel: String
 ) {
+    val accentTint = if (failed) {
+        TvMaterialTheme.colorScheme.error
+    } else {
+        TvMaterialTheme.colorScheme.primary
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(24.dp),
+            .padding(horizontal = 20.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(20.dp)
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        ShizukuIcon(
-            icon = if (startedWithRoot) R.drawable.ic_root_24dp else R.drawable.ic_adb_24dp,
-            modifier = Modifier.size(40.dp),
-            tint = if (failed) TvMaterialTheme.colorScheme.error else TvMaterialTheme.colorScheme.primary
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(TvShapes.IconBox)
+                .background(accentTint.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center
+        ) {
+            ShizukuIcon(
+                icon = if (startedWithRoot) R.drawable.ic_root_24dp else R.drawable.ic_adb_24dp,
+                modifier = Modifier.size(24.dp),
+                tint = accentTint
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             TvText(
-                text = if (startedWithRoot) {
-                    stringResource(R.string.home_root_title)
-                } else {
-                    stringResource(R.string.home_wireless_adb_title)
-                },
+                text = modeLabel,
                 style = TvMaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
             TvText(
-                text = if (failed) {
-                    stringResource(R.string.notification_service_start_failed)
-                } else {
-                    stringResource(R.string.notification_service_starting)
-                },
-                style = TvMaterialTheme.typography.bodyMedium,
+                text = statusLabel,
+                style = TvMaterialTheme.typography.bodySmall,
                 color = if (failed) {
-                    TvMaterialTheme.colorScheme.error
+                    TvMaterialTheme.colorScheme.onErrorContainer
                 } else {
                     TvMaterialTheme.colorScheme.onSurfaceVariant
                 }
             )
         }
+        TvStatusTag(
+            label = statusLabel,
+            accent = !failed,
+            danger = failed
+        )
     }
 }
