@@ -11,6 +11,10 @@ on:
         description: "Require GitHub immutable releases for this tagged publish"
         type: boolean
         default: false
+      draft_tag:
+        description: "Optional tag name (e.g. v13.7.1-r66) to create a signed draft release from workflow_dispatch"
+        required: false
+        default: ""
   push:
     tags:
       - 'v*'
@@ -109,10 +113,20 @@ jobs:
           echo 'org.gradle.parallel=true' >> gradle.properties
       - name: Build default release APK
         run: ./gradlew :manager:assembleRelease
+      - name: Resolve release name
+        env:
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+        run: |
+          RELEASE_NAME="${DRAFT_TAG:-$GITHUB_REF_NAME}"
+          if [[ -n "$DRAFT_TAG" && ! "$DRAFT_TAG" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+            echo "::error::Invalid draft_tag format: $DRAFT_TAG"
+            exit 1
+          fi
+          echo "RELEASE_NAME=$RELEASE_NAME" >> "$GITHUB_ENV"
       - name: Stage default APK
         run: |
           mkdir -p dist
-          cp out/apk/*-release.apk "dist/nightzuku-${GITHUB_REF_NAME}-release.apk"
+          cp out/apk/*-release.apk "dist/nightzuku-${RELEASE_NAME}-release.apk"
       - name: Generate stealth package id
         env:
           FIXED_STEALTH_ID: ${{ inputs.stealth_id }}
@@ -139,7 +153,7 @@ jobs:
         run: ./gradlew :manager:assembleRelease -Pnightzuku.applicationId="$STEALTH_ID"
       - name: Stage stealth APK
         run: |
-          cp out/apk/*-release.apk "dist/nightzuku-${GITHUB_REF_NAME}-stealth-$STEALTH_ID.apk"
+          cp out/apk/*-release.apk "dist/nightzuku-${RELEASE_NAME}-stealth-$STEALTH_ID.apk"
       - name: Checkout compatibility stub
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -164,8 +178,8 @@ jobs:
         run: |
           ./stub/gradlew -p stub :app:assembleRelease \
             -Pstub.versionCode=${{ github.run_number }} \
-            -Pstub.versionName="${GITHUB_REF_NAME#v}"
-          cp stub/app/build/outputs/apk/release/app-release.apk "dist/nightzuku-stub-${GITHUB_REF_NAME}.apk"
+            -Pstub.versionName="${RELEASE_NAME#v}"
+          cp stub/app/build/outputs/apk/release/app-release.apk "dist/nightzuku-stub-${RELEASE_NAME}.apk"
       - name: Remove temporary signing files
         if: always()
         run: rm -f -- key.jks signing.properties stub/signing.properties
@@ -197,7 +211,7 @@ jobs:
       - name: Upload APKs and provenance
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: nightzuku-${{ github.ref_name }}-release
+          name: nightzuku-${{ env.RELEASE_NAME }}-release
           path: |
             dist/*.apk
             dist/nightzuku-provenance.sigstore.json
@@ -205,10 +219,16 @@ jobs:
           compression-level: 9
           overwrite: true
       - name: Publish GitHub release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.draft_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          DRAFT_TAG: ${{ inputs.draft_tag }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.apk dist/nightzuku-provenance.sigstore.json \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes
-          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+          if [ -n "$DRAFT_TAG" ] && [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            gh release create "$RELEASE_NAME" dist/*.apk dist/nightzuku-provenance.sigstore.json \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nightzuku $RELEASE_NAME" --draft --generate-notes
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.apk dist/nightzuku-provenance.sigstore.json \
+              --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+          fi
