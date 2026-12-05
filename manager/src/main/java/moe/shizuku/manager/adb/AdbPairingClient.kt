@@ -1,5 +1,6 @@
 package moe.shizuku.manager.adb
 
+import android.net.ssl.SSLSockets
 import android.os.Build
 import android.os.Looper
 import android.util.Log
@@ -327,7 +328,7 @@ class AdbPairingClient(
             outputStream = createdOutput
         }
 
-        val keyMaterial = Conscrypt.exportKeyingMaterial(createdSslSocket, kExportedKeyLabel, null, kExportedKeySize)
+        val keyMaterial = exportKeyingMaterial(createdSslSocket)
         val pairCodeBytes = pairCode.toByteArray(Charsets.UTF_8)
         val passwordBytes = ByteArray(pairCodeBytes.size + keyMaterial.size)
         pairCodeBytes.copyInto(passwordBytes)
@@ -347,6 +348,15 @@ class AdbPairingClient(
             }
             pairingContext = createdContext
         }
+    }
+
+    private fun exportKeyingMaterial(sslSocket: SSLSocket): ByteArray {
+        val exported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            SSLSockets.exportKeyingMaterial(sslSocket, kExportedKeyLabel, null, kExportedKeySize)
+        } else {
+            Conscrypt.exportKeyingMaterial(sslSocket, kExportedKeyLabel, null, kExportedKeySize)
+        }
+        return exported ?: throw IOException("TLS keying material export returned null")
     }
 
     private fun requireInputStream(): DataInputStream =

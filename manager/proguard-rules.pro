@@ -73,6 +73,13 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
+# HiddenApiIntrospector resolves HiddenApiBypass reflectively in both manager and server processes.
+-keep class org.lsposed.hiddenapibypass.HiddenApiBypass {
+    public static boolean setHiddenApiExemptions(java.lang.String[]);
+    public static boolean addHiddenApiExemptions(java.lang.String[]);
+    public static java.util.List getDeclaredMethods(java.lang.Class);
+}
+
 # Keep JNI_OnLoad RegisterNatives targets unconditionally
 -keep class rikka.rish.RishHost {
     native <methods>;
