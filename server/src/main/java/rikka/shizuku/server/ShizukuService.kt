@@ -1,47 +1,35 @@
 package rikka.shizuku.server
 
-import android.Manifest
 import android.content.Context
-import android.content.IContentProvider
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.content.pm.UserInfo
 import android.ddm.DdmHandleAppName
 import android.os.Binder
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
-import android.os.RemoteException
 import android.os.ServiceManager
-import java.io.File
-import kerneldroid.nightzuku.api.LegacyParcelCodec
 import kerneldroid.nightzuku.api.NightProtocol
 import kerneldroid.nightzuku.util.HiddenApiIntrospector
 import kerneldroid.nightzuku.util.PackageSignatureVerifier
-import moe.shizuku.api.BinderContainer
 import moe.shizuku.server.IRemoteProcess
 import moe.shizuku.server.IShizukuApplication
 import moe.shizuku.server.IShizukuServiceConnection
 import rikka.hidden.compat.ActivityManagerApis
-import rikka.hidden.compat.DeviceIdleControllerApis
 import rikka.hidden.compat.PackageManagerApis
 import rikka.parcelablelist.ParcelableListSlice
 import rikka.rish.RishConfig
 import rikka.shizuku.ShizukuApiConstants
-import rikka.shizuku.common.util.InstalledPackagesCompat
 import rikka.shizuku.common.util.PlatformUsers
 import rikka.shizuku.server.util.Android17Compat
 import rikka.shizuku.server.util.HandlerUtil
-import rikka.shizuku.server.util.IContentProviderUtils
 import rikka.shizuku.server.util.OsUtils
 import rikka.shizuku.server.util.ServerSmartLogCollector
 import rikka.shizuku.server.util.UserHandleCompat
-import rikka.shizuku.server.util.UsersCompat
 
 class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, ShizukuConfigManager>() {
 
@@ -50,6 +38,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
     private val managerBaseline: PackageSignatureVerifier.Baseline
     private val integrityWatchdog: ManagerIntegrityWatchdog
     private val permissionCoordinator: PermissionGrantCoordinator
+    private val sessionCoordinator: ClientSessionCoordinator
     private val transactionDispatcher: ManagerTransactionDispatcher
     val nightEndpoint: NightServiceEndpoint
 
@@ -70,14 +59,10 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
             )
             System.exit(ServerConstants.MANAGER_APP_NOT_FOUND)
         }
-        // On headless devices provider discovery must identify the package this starter loaded.
-        // A provider belonging to another APK cannot become the manager baseline.
-        val matchesStarterApk = ManagerIdentity.userId == 0 || runCatching {
-            val classPath = System.getenv("CLASSPATH") ?: return@runCatching false
-            val managerPath = foundAi!!.sourceDir ?: return@runCatching false
-            File(classPath).canonicalFile == File(managerPath).canonicalFile
-        }.getOrDefault(false)
-        if (!matchesStarterApk) {
+        // Provider discovery must identify the exact APK this starter loaded for all users,
+        // including user 0. A rogue package declaring the discovery authority cannot become
+        // the manager baseline.
+        if (!ManagerIdentity.matchesStarterApk(System.getenv("CLASSPATH"), foundAi!!.sourceDir)) {
             Service.LOGGER.e("The designated user's manager APK does not match the starter APK")
             System.exit(ServerConstants.MANAGER_APP_NOT_FOUND)
         }
@@ -109,6 +94,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
             mainHandler = mainHandler,
             onPermissionRevokedForUid = { uid, packages -> onPermissionRevokedForUid(uid, packages) }
         )
+        sessionCoordinator = ClientSessionCoordinator(this, permissionCoordinator)
         transactionDispatcher = ManagerTransactionDispatcher(this)
 
         clientManager.onClientDiedCallback = { uid, _, packageName ->
@@ -413,189 +399,15 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         packageName: String,
         protocolVersion: Int
     ): ClientRecord? {
-        val isManager = ManagerIdentity.packageName == packageName &&
-            checkCallerManagerPermission("attachNightClient", callingUid, callingPid)
-        if (!isManager && !configManager.isUserAllowed(UserHandleCompat.getUserId(callingUid))) {
-            Service.LOGGER.w("Rejected attachNightClient from disallowed user %d (%s)", UserHandleCompat.getUserId(callingUid), packageName)
-            return null
-        }
-
-        var record = clientManager.findClient(callingUid, callingPid)
-        var existed = record != null
-        if (record == null) {
-            synchronized(this) {
-                record = clientManager.findClient(callingUid, callingPid)
-                if (record != null) {
-                    existed = true
-                } else {
-                    record = clientManager.addClient(
-                        callingUid,
-                        callingPid,
-                        bridgeApp,
-                        packageName,
-                        ShizukuApiConstants.SERVER_VERSION
-                    )
-                }
-            }
-        }
-        if (existed) {
-            // Re-verify client identity if attaching on Night wire after legacy attach
-            if (!isManager) {
-                if (configManager.isAccessPaused()) {
-                    record?.allowed = false
-                } else if (isTemporaryGrantActive(callingUid)) {
-                    record?.allowed = true
-                    configManager.recordConnection(callingUid)
-                } else if (!configManager.verifyClientIdentity(callingUid, packageName)) {
-                    record?.allowed = false
-                } else if (record?.allowed == true) {
-                    configManager.recordConnection(callingUid)
-                }
-            }
-        }
-        if (!isManager && !configManager.isAccessPaused() && isTemporaryGrantActive(callingUid)) {
-            record?.allowed = true
-        }
-        if (isManager) {
-            grantManagerSecureSettings(callingUid)
-        }
-        return record
+        return sessionCoordinator.attachNightClient(callingUid, callingPid, bridgeApp, packageName, protocolVersion)
     }
 
     override fun attachApplication(application: IShizukuApplication?, args: Bundle?) {
-        if (application == null || args == null) {
-            return
-        }
-
-        val requestPackageName = args.getString(ShizukuApiConstants.ATTACH_APPLICATION_PACKAGE_NAME) ?: return
-        val apiVersion = args.getInt(ShizukuApiConstants.ATTACH_APPLICATION_API_VERSION, -1)
-
-        val callingPid = Binder.getCallingPid()
-        val callingUid = Binder.getCallingUid()
-        var clientRecord: ClientRecord?
-
-        val packages = PackageManagerApis.getPackagesForUidNoThrow(callingUid)
-        if (!packages.contains(requestPackageName)) {
-            Service.LOGGER.w("Request package $requestPackageName does not belong to uid $callingUid")
-            throw SecurityException("Request package $requestPackageName does not belong to uid $callingUid")
-        }
-
-        val isManager = ManagerIdentity.packageName == requestPackageName &&
-            checkCallerManagerPermission("attachApplication", callingUid, callingPid)
-        // rish launched by the same authorized shell UID as the server already has that UID's
-        // privileges. Let it attach without admitting app UIDs from the headless system user.
-        val isServerUid = ManagerIdentity.userId != 0 && callingUid == OsUtils.getUid()
-        if (!isManager) {
-            val callingUserId = UserHandleCompat.getUserId(callingUid)
-            if (!isServerUid && !configManager.isUserAllowed(callingUserId)) {
-                Service.LOGGER.w("Rejected attachApplication from disallowed user %d (%s)", callingUserId, requestPackageName)
-                return
-            }
-            if (!configManager.isLegacyWireAllowed()) {
-                Service.LOGGER.w("Rejected legacy attachApplication for %s (legacy wire disabled)", requestPackageName)
-                return
-            }
-        }
-
-        clientManager.registerLegacyApplication(callingUid, callingPid, application)
-
-        clientRecord = clientManager.findClient(callingUid, callingPid)
-        if (clientRecord == null) {
-            synchronized(this) {
-                clientRecord = clientManager.findClient(callingUid, callingPid)
-                    ?: clientManager.addClient(callingUid, callingPid, application, requestPackageName, apiVersion)
-            }
-            if (clientRecord == null) {
-                Service.LOGGER.w("Add client failed")
-                return
-            }
-        }
-
-        if (!isManager && !configManager.isAccessPaused() && isTemporaryGrantActive(callingUid)) {
-            clientRecord?.allowed = true
-        }
-
-        Service.LOGGER.d("attachApplication: %s %d %d", requestPackageName, callingUid, callingPid)
-
-        var replyServerVersion = ShizukuApiConstants.SERVER_VERSION
-        if (apiVersion == -1) {
-            replyServerVersion = 12
-        }
-
-        if (!isManager) {
-            val allowed = !configManager.isAccessPaused() && (isServerUid || clientRecord?.allowed == true)
-            val denied = !allowed && (configManager.find(callingUid)?.isDenied() == true)
-            try {
-                LegacyParcelCodec.sendLegacyBindApplication(
-                    application.asBinder(),
-                    OsUtils.getUid(),
-                    replyServerVersion,
-                    ShizukuApiConstants.SERVER_PATCH_VERSION,
-                    OsUtils.getSELinuxContext(),
-                    allowed,
-                    denied
-                )
-            } catch (e: Throwable) {
-                Service.LOGGER.w(e, "attachApplication")
-            }
-        } else {
-            grantManagerSecureSettings(callingUid)
-            val reply = Bundle()
-            reply.putInt(ShizukuApiConstants.BIND_APPLICATION_SERVER_UID, OsUtils.getUid())
-            reply.putInt(ShizukuApiConstants.BIND_APPLICATION_SERVER_VERSION, replyServerVersion)
-            reply.putString(ShizukuApiConstants.BIND_APPLICATION_SERVER_SECONTEXT, OsUtils.getSELinuxContext())
-            reply.putInt(ShizukuApiConstants.BIND_APPLICATION_SERVER_PATCH_VERSION, ShizukuApiConstants.SERVER_PATCH_VERSION)
-            try {
-                application.bindApplication(reply)
-            } catch (e: Throwable) {
-                Service.LOGGER.w(e, "attachApplication manager")
-            }
-        }
-    }
-
-    private fun grantManagerSecureSettings(callingUid: Int) {
-        try {
-            Android17Compat.grantRuntimePermission(
-                ManagerIdentity.packageName,
-                Manifest.permission.WRITE_SECURE_SETTINGS,
-                UserHandleCompat.getUserId(callingUid)
-            )
-        } catch (e: RemoteException) {
-            Service.LOGGER.w(e, "grant WRITE_SECURE_SETTINGS")
-        }
+        sessionCoordinator.attachApplication(application, args)
     }
 
     internal fun requestPermissionFromNightWire(callingUid: Int, callingPid: Int, requestCode: Int) {
-        if (callingUid == OsUtils.getUid() || callingPid == OsUtils.getPid()) {
-            return
-        }
-        val clientRecord = clientManager.requireClient(callingUid, callingPid)
-        if (configManager.isAccessPaused()) {
-            if (!nightEndpoint.notifyRequestPermissionResult(callingUid, callingPid, requestCode, false, 0)) {
-                clientRecord.dispatchRequestPermissionResult(requestCode, false)
-            }
-            return
-        }
-        if (clientRecord.allowed || isTemporaryGrantActive(callingUid)) {
-            clientRecord.allowed = true
-            val caps = TransactGuard.effectiveCapabilities(
-                configManager.find(callingUid),
-                false,
-                isTemporaryGrantActive(callingUid)
-            )
-            if (!nightEndpoint.notifyRequestPermissionResult(callingUid, callingPid, requestCode, true, caps)) {
-                clientRecord.dispatchRequestPermissionResult(requestCode, true)
-            }
-            return
-        }
-        val entry = configManager.find(callingUid)
-        if (entry != null && entry.isDenied()) {
-            if (!nightEndpoint.notifyRequestPermissionResult(callingUid, callingPid, requestCode, false, 0)) {
-                clientRecord.dispatchRequestPermissionResult(requestCode, false)
-            }
-            return
-        }
-        showPermissionConfirmation(requestCode, clientRecord, callingUid, callingPid, UserHandleCompat.getUserId(callingUid))
+        sessionCoordinator.requestPermissionFromNightWire(callingUid, callingPid, requestCode)
     }
 
     override fun showPermissionConfirmation(
@@ -605,147 +417,12 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         callingPid: Int,
         userId: Int
     ) {
-        if (configManager.isAccessPaused() || !configManager.isUserAllowed(userId)) {
-            if (!nightEndpoint.notifyRequestPermissionResult(callingUid, callingPid, requestCode, false, 0)) {
-                clientRecord.dispatchRequestPermissionResult(requestCode, false)
-            }
-            return
-        }
-
-        val ai = Android17Compat.getApplicationInfo(clientRecord.packageName, 0L, userId) ?: return
-
-        val pi = Android17Compat.getPackageInfo(ManagerIdentity.packageName, 0L, userId)
-        val userInfo = UsersCompat.getUserInfo(userId)
-        val isWorkProfileUser = if (userInfo != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                "android.os.usertype.profile.MANAGED" == userInfo.userType
-            } else {
-                (userInfo.flags and UserInfo.FLAG_MANAGED_PROFILE) != 0
-            }
-        } else {
-            false
-        }
-
-        val promptUserId = if (isWorkProfileUser) ManagerIdentity.userId else userId
-        val promptUserAllowed = ManagerIdentity.userId == 0 || when {
-            isWorkProfileUser -> UsersCompat.getProfileParentId(userId) == ManagerIdentity.userId
-            else -> userId == ManagerIdentity.userId
-        }
-        if (!promptUserAllowed || (pi == null && !isWorkProfileUser)) {
-            Service.LOGGER.w("No eligible manager to display the permission prompt for user %d", userId)
-            if (!nightEndpoint.notifyRequestPermissionResult(callingUid, callingPid, requestCode, false, 0)) {
-                clientRecord.dispatchRequestPermissionResult(requestCode, false)
-            }
-            return
-        }
-
-        // Avoid launching prompts for a background secondary user.
-        if (promptUserId != 0 && !UsersCompat.isUserForeground(promptUserId)) {
-            Service.LOGGER.w("Cannot display permission confirmation for background secondary user %d", userId)
-            if (!nightEndpoint.notifyRequestPermissionResult(callingUid, callingPid, requestCode, false, 0)) {
-                clientRecord.dispatchRequestPermissionResult(requestCode, false)
-            }
-            return
-        }
-
-        permissionCoordinator.registerOpenPrompt(callingUid, callingPid, requestCode)
-
-        val intent = Intent(ManagerIdentity.requestPermissionAction)
-            .setPackage(ManagerIdentity.packageName)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
-            .putExtra("uid", callingUid)
-            .putExtra("pid", callingPid)
-            .putExtra("requestCode", requestCode)
-            .putExtra("applicationInfo", ai)
-        ActivityManagerApis.startActivityNoThrow(intent, null, promptUserId)
+        sessionCoordinator.showPermissionConfirmation(requestCode, clientRecord, callingUid, callingPid, userId)
     }
 
     override fun dispatchPermissionConfirmationResult(requestUid: Int, requestPid: Int, requestCode: Int, data: Bundle?) {
         enforceManagerPermission("dispatchPermissionConfirmationResult")
-
-        if (data == null) {
-            return
-        }
-
-        when (permissionCoordinator.consumeOpenPrompt(requestUid, requestPid, requestCode)) {
-            PermissionGrantCoordinator.PromptValidation.MISSING -> {
-                Service.LOGGER.w(
-                    "Rejected unsolicited permission confirmation for uid=%d pid=%d code=%d (no active prompt)",
-                    requestUid, requestPid, requestCode
-                )
-                return
-            }
-            PermissionGrantCoordinator.PromptValidation.EXPIRED -> {
-                Service.LOGGER.w("Prompt expired for uid=%d pid=%d code=%d", requestUid, requestPid, requestCode)
-                if (!nightEndpoint.notifyRequestPermissionResult(requestUid, requestPid, requestCode, false, 0)) {
-                    clientManager.findClient(requestUid, requestPid)?.dispatchRequestPermissionResult(requestCode, false)
-                }
-                return
-            }
-            PermissionGrantCoordinator.PromptValidation.VALID -> Unit
-        }
-
-        val allowed = data.getBoolean(ShizukuApiConstants.REQUEST_PERMISSION_REPLY_ALLOWED)
-        val onetime = data.getBoolean(ShizukuApiConstants.REQUEST_PERMISSION_REPLY_IS_ONETIME)
-
-        Service.LOGGER.i(
-            "dispatchPermissionConfirmationResult: uid=%d, pid=%d, requestCode=%d, allowed=%s, onetime=%s",
-            requestUid, requestPid, requestCode, allowed.toString(), onetime.toString()
-        )
-
-        permissionCoordinator.cancelAccessTimer(requestUid)
-        val uidPackages = PackageManagerApis.getPackagesForUidNoThrow(requestUid).toMutableList()
-        if (!onetime) {
-            clientManager.clearOneTimeGrant(requestUid)
-            configManager.update(
-                requestUid, uidPackages, ConfigManager.MASK_PERMISSION,
-                if (allowed) ConfigManager.FLAG_ALLOWED else ConfigManager.FLAG_DENIED
-            )
-            if (allowed) {
-                configManager.recordConnection(requestUid)
-            }
-        } else if (allowed) {
-            clientManager.markOneTimeGrant(requestUid)
-        } else {
-            clientManager.clearOneTimeGrant(requestUid)
-        }
-
-        val paused = configManager.isAccessPaused()
-        val effectiveAllowed = allowed && !paused
-        val entry = configManager.find(requestUid)
-        val denied = !effectiveAllowed && (entry?.isDenied() == true)
-        val caps = if (effectiveAllowed) {
-            TransactGuard.effectiveCapabilities(entry, paused, onetime || isTemporaryGrantActive(requestUid))
-        } else {
-            0
-        }
-
-        val records = clientManager.findClients(requestUid)
-        if (records.isEmpty()) {
-            Service.LOGGER.w("dispatchPermissionConfirmationResult: no client for uid %d was found", requestUid)
-        } else {
-            for (record in records) {
-                record.allowed = effectiveAllowed
-                permissionCoordinator.pushPermissionState(record, denied, caps)
-                if (record.pid == requestPid) {
-                    val sentNight = nightEndpoint.notifyRequestPermissionResult(
-                        requestUid, requestPid, requestCode, effectiveAllowed, caps
-                    )
-                    val legacyApp = clientManager.getLegacyApplication(requestUid, requestPid)
-                    if (!sentNight || legacyApp != null) {
-                        record.dispatchRequestPermissionResult(requestCode, effectiveAllowed)
-                    }
-                }
-            }
-        }
-
-        if (!allowed) {
-            onPermissionRevokedForUid(requestUid, uidPackages)
-        }
-
-        if (!onetime) {
-            permissionCoordinator.syncRuntimePermissionsForUid(requestUid, allowed)
-        }
+        sessionCoordinator.dispatchPermissionConfirmationResult(requestUid, requestPid, requestCode, data)
     }
 
     internal fun notifyCapabilitiesUpdated(uid: Int) {
@@ -854,46 +531,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
     }
 
     internal fun getApplications(userId: Int): ParcelableListSlice<PackageInfo> {
-        val list = ArrayList<PackageInfo>()
-        val users = ArrayList<Int>()
-        if (userId == -1) {
-            users.addAll(configManager.getAllowedUserIds())
-        } else if (configManager.isUserAllowed(userId)) {
-            users.add(userId)
-        }
-
-        for (user in users) {
-            for (pi in InstalledPackagesCompat.getInstalledPackagesNoThrow(
-                (PackageManager.GET_META_DATA or PackageManager.GET_PERMISSIONS).toLong(), user
-            )) {
-                if (ManagerIdentity.packageName == pi.packageName) continue
-                val applicationInfo = pi.applicationInfo ?: continue
-
-                val uid = applicationInfo.uid
-                var flags = 0
-                val entry = configManager.find(uid)
-                if (entry != null) {
-                    val entryPackages = entry.packages
-                    if (entryPackages != null && !entryPackages.contains(pi.packageName)) {
-                        continue
-                    }
-                    flags = entry.flags and ConfigManager.MASK_PERMISSION
-                }
-
-                if (flags != 0 || isTemporaryGrantActive(uid)) {
-                    list.add(pi)
-                } else if (ClientRouting.route(pi) != null) {
-                    val metaData = applicationInfo.metaData
-                    val wire = ClientRouting.route(pi)
-                    if (wire == ClientRouting.Wire.NIGHTZUKU ||
-                        (metaData != null && metaData.getBoolean("moe.shizuku.client.V3_SUPPORT", false))
-                    ) {
-                        list.add(pi)
-                    }
-                }
-            }
-        }
-        return ParcelableListSlice(list)
+        return BinderDelivery.getApplications(this, userId)
     }
 
     public override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
@@ -950,28 +588,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
 
     fun sendBinderToClient() {
         for (userId in configManager.getAllowedUserIds()) {
-            sendBinderToClient(this, nightEndpoint, userId)
-        }
-    }
-
-    private fun sendBinderToClient(legacyBinder: Binder, nightBinder: Binder, userId: Int) {
-        try {
-            for (pi in InstalledPackagesCompat.getInstalledPackagesNoThrow(
-                PackageManager.GET_PERMISSIONS.toLong(), userId
-            )) {
-                val wire = ClientRouting.route(pi) ?: continue
-                if (!shouldDeliverBinderForPackage(pi, wire, userId)) continue
-                sendBinderToClientPackage(
-                    pi,
-                    wire,
-                    legacyBinder,
-                    nightBinder,
-                    userId,
-                    allowLegacyWire = configManager.isLegacyWireAllowed()
-                )
-            }
-        } catch (tr: Throwable) {
-            Service.LOGGER.e("exception when call getInstalledPackages", tr)
+            BinderDelivery.sendBinderToClientForUser(this, this, nightEndpoint, userId)
         }
     }
 
@@ -1066,30 +683,24 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
             userId: Int,
             allowLegacyWire: Boolean = true
         ) {
-            if (primaryWire == ClientRouting.Wire.NIGHTZUKU) {
-                sendBinderToUserApp(ClientRouting.Wire.NIGHTZUKU, nightBinder, pi.packageName, userId, true)
-                if (allowLegacyWire && ClientRouting.supportsLegacyWire(pi)) {
-                    sendBinderToUserApp(ClientRouting.Wire.SHIZUKU, legacyBinder, pi.packageName, userId, false)
-                }
-            } else if (allowLegacyWire) {
-                sendBinderToUserApp(ClientRouting.Wire.SHIZUKU, legacyBinder, pi.packageName, userId, true)
-            }
+            BinderDelivery.sendBinderToClientPackage(
+                pi, primaryWire, legacyBinder, nightBinder, userId, allowLegacyWire
+            )
         }
 
         @JvmStatic
         fun sendBinderToManager(legacyBinder: Binder, nightBinder: Binder, userId: Int) {
-            sendBinderToUserApp(ClientRouting.Wire.NIGHTZUKU, nightBinder, ManagerIdentity.packageName, userId, true)
-            sendBinderToUserApp(ClientRouting.Wire.SHIZUKU, legacyBinder, ManagerIdentity.packageName, userId, false)
+            BinderDelivery.sendBinderToManager(legacyBinder, nightBinder, userId)
         }
 
         @JvmStatic
         fun sendBinderToManager(binder: Binder, userId: Int) {
-            sendBinderToUserApp(ClientRouting.Wire.SHIZUKU, binder, ManagerIdentity.packageName, userId, true)
+            BinderDelivery.sendBinderToManager(binder, userId)
         }
 
         @JvmStatic
         fun sendBinderToUserApp(binder: Binder, packageName: String, userId: Int) {
-            sendBinderToUserApp(ClientRouting.Wire.SHIZUKU, binder, packageName, userId, true)
+            BinderDelivery.sendBinderToUserApp(ClientRouting.Wire.SHIZUKU, binder, packageName, userId, true)
         }
 
         @JvmStatic
@@ -1100,90 +711,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
             userId: Int,
             retry: Boolean
         ) {
-            try {
-                DeviceIdleControllerApis.addPowerSaveTempWhitelistApp(packageName, 30 * 1000L, userId, 316, "shell")
-                Service.LOGGER.v("Add %d:%s to power save temp whitelist for 30s", userId, packageName)
-            } catch (tr: Throwable) {
-                Service.LOGGER.e(tr, "Failed to add %d:%s to power save temp whitelist", userId, packageName)
-            }
-
-            // Manager provider authorities are fixed so native clients keep working with
-            // stealth package ids; client providers stay in their own package.
-            val name = if (packageName == ManagerIdentity.packageName) {
-                ManagerIdentity.AUTHORITY_BASE + ClientRouting.providerSuffix(wire)
-            } else {
-                packageName + ClientRouting.providerSuffix(wire)
-            }
-            var provider: IContentProvider? = null
-            val token: IBinder? = null
-
-            try {
-                val p = ActivityManagerApis.getContentProviderExternal(name, userId, token, name)
-                provider = p
-                if (p == null) {
-                    Service.LOGGER.v("provider is null %s %d", name, userId)
-                    return
-                }
-                if (!p.asBinder().pingBinder()) {
-                    Service.LOGGER.e("provider is dead %s %d", name, userId)
-
-                    if (retry) {
-                        try {
-                            ActivityManagerApis.removeContentProviderExternal(name, token)
-                        } catch (tr: Throwable) {
-                            Service.LOGGER.w(tr, "removeContentProviderExternal")
-                        }
-                        provider = null
-                        ActivityManagerApis.forceStopPackageNoThrow(packageName, userId)
-                        Service.LOGGER.e("kill %s in user %d and try again", packageName, userId)
-                        Thread.sleep(1000)
-                        sendBinderToUserApp(wire, binder, packageName, userId, false)
-                    }
-                    return
-                }
-
-                if (!retry) {
-                    Service.LOGGER.e("retry works")
-                }
-
-                val extra: Bundle
-                val method: String
-                if (wire == ClientRouting.Wire.NIGHTZUKU) {
-                    extra = Bundle().apply {
-                        putBinder(NightProtocol.EXTRA_BINDER, binder)
-                    }
-                    method = NightProtocol.METHOD_SEND_BINDER
-                } else {
-                    extra = Bundle().apply {
-                        putParcelable(LegacyParcelCodec.LEGACY_BINDER_EXTRA_KEY, BinderContainer(binder))
-                    }
-                    method = "sendBinder"
-                }
-
-                val reply = IContentProviderUtils.callCompat(p, null, name, method, null, extra)
-                if (reply != null) {
-                    Service.LOGGER.i("send binder (%s) to user app %s in user %d", wire.name, packageName, userId)
-                } else {
-                    Service.LOGGER.w("failed to send binder (%s) to user app %s in user %d", wire.name, packageName, userId)
-                }
-            } catch (tr: Throwable) {
-                Service.LOGGER.e(tr, "failed send binder (%s) to user app %s in user %d", wire.name, packageName, userId)
-                if (packageName == ManagerIdentity.packageName) {
-                    ServerSmartLogCollector.recordServerError(
-                        category = "SEND_BINDER_MANAGER_FAILED",
-                        summary = "Failed to send ${wire.name} binder to manager app in user $userId",
-                        throwable = tr
-                    )
-                }
-            } finally {
-                if (provider != null) {
-                    try {
-                        ActivityManagerApis.removeContentProviderExternal(name, token)
-                    } catch (tr: Throwable) {
-                        Service.LOGGER.w(tr, "removeContentProviderExternal")
-                    }
-                }
-            }
+            BinderDelivery.sendBinderToUserApp(wire, binder, packageName, userId, retry)
         }
     }
 }
