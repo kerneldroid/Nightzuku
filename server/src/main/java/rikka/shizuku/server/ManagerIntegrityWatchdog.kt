@@ -3,12 +3,14 @@ package rikka.shizuku.server
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.os.Handler
+import android.os.SystemClock
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kerneldroid.nightzuku.util.PackageSignatureVerifier
 import rikka.shizuku.nightdog.NightDog
 import rikka.shizuku.server.util.Android17Compat
@@ -29,8 +31,16 @@ internal class ManagerIntegrityWatchdog(
     private val onExit: (Int) -> Unit = { code -> System.exit(code) },
     private val sleepFn: (Long) -> Unit = { ms -> Thread.sleep(ms) },
     private val gracePeriodMs: Long = MANAGER_ABSENT_GRACE_MS,
-    private val reconcileIntervalMs: Long = RECONCILE_INTERVAL_MS
+    private val reconcileIntervalMs: Long = RECONCILE_INTERVAL_MS,
+    private val clockElapsedRealtimeMs: () -> Long = { SystemClock.elapsedRealtime() },
+    private val verificationCacheTtlMs: Long = SIGNATURE_CACHE_TTL_MS
 ) {
+
+    private data class VerifiedCacheEntry(
+        val sourceDir: String,
+        val lastUpdateTime: Long,
+        val verifiedAtElapsedMs: Long
+    )
 
     private val packageReconcilerExecutor: ScheduledExecutorService =
         Executors.newSingleThreadScheduledExecutor { r ->
@@ -40,16 +50,28 @@ internal class ManagerIntegrityWatchdog(
     @Volatile
     private var packageReconcileTask: ScheduledFuture<*>? = null
     private val managerAbsentRecheckPending = AtomicBoolean(false)
+    private val verifiedCache = AtomicReference<VerifiedCacheEntry?>(null)
     private var heartbeatRunnable: Runnable? = null
+
+    private fun updateVerifiedCache(pi: PackageInfo?) {
+        val sourceDir = pi?.applicationInfo?.sourceDir ?: return
+        verifiedCache.set(
+            VerifiedCacheEntry(
+                sourceDir = sourceDir,
+                lastUpdateTime = pi.lastUpdateTime,
+                verifiedAtElapsedMs = clockElapsedRealtimeMs()
+            )
+        )
+    }
 
     /**
      * Detects an in-place manager APK update after cryptographic signer verification has succeeded.
      * Exits with [ServerConstants.MANAGER_APK_UPDATED] so the native starter supervisor can
      * seamlessly hand off to the newly installed APK and native libraries.
      */
-    internal fun checkForManagerApkUpdate(): Boolean {
+    internal fun checkForManagerApkUpdate(packageInfo: PackageInfo? = getManagerPackageInfo()): Boolean {
         val prevDir = initialManagerSourceDir ?: return false
-        val pi = getManagerPackageInfo() ?: return false
+        val pi = packageInfo ?: return false
         val newDir = pi.applicationInfo?.sourceDir ?: return false
         if (isManagerApkUpdated(prevDir, initialManagerLastUpdateTime, newDir, pi.lastUpdateTime, isFileReadable(newDir))) {
             Service.LOGGER.i(
@@ -72,13 +94,18 @@ internal class ManagerIntegrityWatchdog(
                     when (val retryProbe = probeManager()) {
                         is PackageSignatureVerifier.ProbeResult.Present -> {
                             if (!managerBaseline.matches(retryProbe.snapshot)) {
+                                verifiedCache.set(null)
                                 Service.LOGGER.e("Manager package identity changed (appId/signer mismatch), terminating server")
                                 onExit(ServerConstants.MANAGER_APP_NOT_FOUND)
                             } else {
-                                checkForManagerApkUpdate()
+                                val pi = getManagerPackageInfo()
+                                if (!checkForManagerApkUpdate(pi)) {
+                                    updateVerifiedCache(pi)
+                                }
                             }
                         }
                         is PackageSignatureVerifier.ProbeResult.Absent -> {
+                            verifiedCache.set(null)
                             Service.LOGGER.w(
                                 "Manager app is still uninstalled in user %d after %dms grace period (%s), exiting...",
                                 ManagerIdentity.userId,
@@ -88,6 +115,7 @@ internal class ManagerIntegrityWatchdog(
                             onExit(ServerConstants.MANAGER_APP_NOT_FOUND)
                         }
                         is PackageSignatureVerifier.ProbeResult.LookupError -> {
+                            verifiedCache.set(null)
                             Service.LOGGER.w(retryProbe.cause, "Transient error re-probing manager package after grace period")
                         }
                     }
@@ -110,19 +138,48 @@ internal class ManagerIntegrityWatchdog(
      * different signing key. When the package is reported absent, re-verifies after a grace period
      * ([gracePeriodMs]) before terminating so normal in-place manager updates do not kill the server.
      */
-    internal fun verifyManagerSignature(allowGraceRetry: Boolean = false): Boolean {
+    internal fun verifyManagerSignature(
+        allowGraceRetry: Boolean = false,
+        forceFresh: Boolean = false
+    ): Boolean {
+        if (!forceFresh) {
+            val cached = verifiedCache.get()
+            if (cached != null) {
+                val elapsed = clockElapsedRealtimeMs() - cached.verifiedAtElapsedMs
+                if (elapsed in 0L until verificationCacheTtlMs) {
+                    val pi = getManagerPackageInfo()
+                    val currentSourceDir = pi?.applicationInfo?.sourceDir
+                    if (pi != null &&
+                        currentSourceDir != null &&
+                        currentSourceDir == cached.sourceDir &&
+                        pi.lastUpdateTime == cached.lastUpdateTime
+                    ) {
+                        return true
+                    }
+                }
+                verifiedCache.compareAndSet(cached, null)
+            }
+        } else {
+            verifiedCache.set(null)
+        }
+
         return when (val probe = probeManager()) {
             is PackageSignatureVerifier.ProbeResult.Present -> {
                 if (managerBaseline.matches(probe.snapshot)) {
-                    checkForManagerApkUpdate()
+                    val pi = getManagerPackageInfo()
+                    if (!checkForManagerApkUpdate(pi)) {
+                        updateVerifiedCache(pi)
+                    }
                     true
                 } else {
+                    verifiedCache.set(null)
                     Service.LOGGER.e("Manager package identity changed (appId/signer mismatch), terminating server")
                     onExit(ServerConstants.MANAGER_APP_NOT_FOUND)
                     false
                 }
             }
             is PackageSignatureVerifier.ProbeResult.Absent -> {
+                verifiedCache.set(null)
                 if (allowGraceRetry) {
                     Service.LOGGER.w(
                         "Manager app appears absent in user %d (%s), re-verifying in %dms...",
@@ -139,15 +196,20 @@ internal class ManagerIntegrityWatchdog(
                     when (val retryProbe = probeManager()) {
                         is PackageSignatureVerifier.ProbeResult.Present -> {
                             if (managerBaseline.matches(retryProbe.snapshot)) {
-                                checkForManagerApkUpdate()
+                                val pi = getManagerPackageInfo()
+                                if (!checkForManagerApkUpdate(pi)) {
+                                    updateVerifiedCache(pi)
+                                }
                                 true
                             } else {
+                                verifiedCache.set(null)
                                 Service.LOGGER.e("Manager package identity changed (appId/signer mismatch), terminating server")
                                 onExit(ServerConstants.MANAGER_APP_NOT_FOUND)
                                 false
                             }
                         }
                         is PackageSignatureVerifier.ProbeResult.Absent -> {
+                            verifiedCache.set(null)
                             Service.LOGGER.w(
                                 "Manager app is still uninstalled in user %d after %dms grace period (%s), exiting...",
                                 ManagerIdentity.userId,
@@ -158,6 +220,7 @@ internal class ManagerIntegrityWatchdog(
                             false
                         }
                         is PackageSignatureVerifier.ProbeResult.LookupError -> {
+                            verifiedCache.set(null)
                             Service.LOGGER.w(retryProbe.cause, "Transient error re-probing manager package after grace period")
                             false
                         }
@@ -174,6 +237,7 @@ internal class ManagerIntegrityWatchdog(
                 }
             }
             is PackageSignatureVerifier.ProbeResult.LookupError -> {
+                verifiedCache.set(null)
                 Service.LOGGER.w(probe.cause, "Transient error probing manager package")
                 false
             }
@@ -275,6 +339,7 @@ internal class ManagerIntegrityWatchdog(
     }
 
     internal fun shutdown() {
+        verifiedCache.set(null)
         heartbeatRunnable?.let { mainHandler?.removeCallbacks(it) }
         heartbeatRunnable = null
         packageReconcileTask?.cancel(true)
@@ -287,6 +352,7 @@ internal class ManagerIntegrityWatchdog(
         internal const val HEARTBEAT_INTERVAL_MS = 5_000L
         internal const val RECONCILE_INTERVAL_MS = 3_000L
         internal const val MANAGER_ABSENT_GRACE_MS = 2_000L
+        internal const val SIGNATURE_CACHE_TTL_MS = 10_000L
 
         internal fun isManagerApkUpdated(
             prevSourceDir: String?,

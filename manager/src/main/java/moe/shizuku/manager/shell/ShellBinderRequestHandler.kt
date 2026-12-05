@@ -18,6 +18,18 @@ object ShellBinderRequestHandler {
         return action == ACTION_REQUEST_BINDER_NIGHT || action == ACTION_REQUEST_BINDER_LEGACY
     }
 
+    fun shouldBlockBinderRequest(hasBinder: Boolean, policy: SecurityPolicyState?): Boolean {
+        if (!hasBinder) {
+            return false
+        }
+        if (policy == null) {
+            return true
+        }
+        return policy.accessPaused ||
+            !policy.allowLegacyWire ||
+            policy.binderDeliveryMode == SecurityPolicyState.BINDER_DELIVERY_AUTHORIZED_ONLY
+    }
+
     fun handleRequest(context: Context, intent: Intent): Boolean {
         if (!isSupportedAction(intent.action)) {
             return false
@@ -30,19 +42,28 @@ object ShellBinderRequestHandler {
             LOGGER.w("Binder not received or Nightzuku service not running")
         }
 
-        val policy = if (shizukuBinder != null) SecurityPolicyClient.getSecurityPolicy() else null
-        val blockedByPolicy = policy != null && (
-            policy.accessPaused ||
-                !policy.allowLegacyWire ||
-                policy.binderDeliveryMode == SecurityPolicyState.BINDER_DELIVERY_AUTHORIZED_ONLY
-            )
+        val policy = if (shizukuBinder != null) {
+            try {
+                SecurityPolicyClient.getSecurityPolicy()
+            } catch (e: Throwable) {
+                LOGGER.w("Failed to query security policy for shell binder request; failing closed", e)
+                null
+            }
+        } else {
+            null
+        }
+        val blockedByPolicy = shouldBlockBinderRequest(shizukuBinder != null, policy)
         val binderToSend = if (blockedByPolicy) {
-            LOGGER.w(
-                "Blocked shell binder request by security policy (paused=%s, legacyWire=%s, deliveryMode=%d)",
-                policy!!.accessPaused,
-                policy.allowLegacyWire,
-                policy.binderDeliveryMode
-            )
+            if (policy == null) {
+                LOGGER.w("Blocked shell binder request because security policy is unavailable (fail-closed)")
+            } else {
+                LOGGER.w(
+                    "Blocked shell binder request by security policy (paused=%s, legacyWire=%s, deliveryMode=%d)",
+                    policy.accessPaused,
+                    policy.allowLegacyWire,
+                    policy.binderDeliveryMode
+                )
+            }
             null
         } else {
             shizukuBinder
@@ -55,7 +76,7 @@ object ShellBinderRequestHandler {
             binder.transact(1, data, null, IBinder.FLAG_ONEWAY)
             !blockedByPolicy
         } catch (e: Throwable) {
-            e.printStackTrace()
+            LOGGER.w("Failed to reply to shell binder request", e)
             false
         } finally {
             data.recycle()

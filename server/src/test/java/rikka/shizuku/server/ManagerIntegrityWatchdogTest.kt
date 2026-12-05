@@ -230,4 +230,123 @@ class ManagerIntegrityWatchdogTest {
             watchdog.shutdown()
         }
     }
+
+    @Test
+    fun `verified signature cache hit skips repeated cryptographic verification within TTL`() {
+        var probeCount = 0
+        var nowMs = 10_000L
+        val apkPath = "/data/app/~~old==/kerneldroid.nightzuku-old==/base.apk"
+        val watchdog = ManagerIntegrityWatchdog(
+            managerBaseline = baseline,
+            initialManagerSourceDir = apkPath,
+            initialManagerLastUpdateTime = 1_000L,
+            mainHandler = null,
+            probeManager = {
+                probeCount++
+                PackageSignatureVerifier.ProbeResult.Present(matchingSnapshot)
+            },
+            getManagerPackageInfo = { makePackageInfo(apkPath, 1_000L) },
+            isFileReadable = { true },
+            onExit = {},
+            sleepFn = {},
+            clockElapsedRealtimeMs = { nowMs },
+            verificationCacheTtlMs = 10_000L
+        )
+        try {
+            assertTrue(watchdog.verifyManagerSignature())
+            assertEquals(1, probeCount)
+
+            nowMs += 5_000L
+            assertTrue(watchdog.verifyManagerSignature())
+            assertTrue(watchdog.verifyManagerSignature())
+            assertEquals("Cached verification within TTL must skip probeManager()", 1, probeCount)
+
+            // forceFresh = true must bypass cache even within TTL
+            assertTrue(watchdog.verifyManagerSignature(forceFresh = true))
+            assertEquals("forceFresh=true must force full verification", 2, probeCount)
+        } finally {
+            watchdog.shutdown()
+        }
+    }
+
+    @Test
+    fun `signature cache invalidates when lastUpdateTime or sourceDir changes`() {
+        var probeCount = 0
+        var nowMs = 10_000L
+        var currentSourceDir = "/data/app/~~old==/kerneldroid.nightzuku-old==/base.apk"
+        var currentLastUpdateTime = 1_000L
+        val watchdog = ManagerIntegrityWatchdog(
+            managerBaseline = baseline,
+            initialManagerSourceDir = currentSourceDir,
+            initialManagerLastUpdateTime = currentLastUpdateTime,
+            mainHandler = null,
+            probeManager = {
+                probeCount++
+                PackageSignatureVerifier.ProbeResult.Present(matchingSnapshot)
+            },
+            getManagerPackageInfo = { makePackageInfo(currentSourceDir, currentLastUpdateTime) },
+            isFileReadable = { false },
+            onExit = {},
+            sleepFn = {},
+            clockElapsedRealtimeMs = { nowMs },
+            verificationCacheTtlMs = 10_000L
+        )
+        try {
+            assertTrue(watchdog.verifyManagerSignature())
+            assertEquals(1, probeCount)
+
+            // Changing lastUpdateTime must invalidate cache and re-probe
+            nowMs += 1_000L
+            currentLastUpdateTime = 2_000L
+            assertTrue(watchdog.verifyManagerSignature())
+            assertEquals("lastUpdateTime change must force re-verification", 2, probeCount)
+
+            // Changing sourceDir must invalidate cache and re-probe
+            nowMs += 1_000L
+            currentSourceDir = "/data/app/~~new==/kerneldroid.nightzuku-new==/base.apk"
+            assertTrue(watchdog.verifyManagerSignature())
+            assertEquals("sourceDir change must force re-verification", 3, probeCount)
+        } finally {
+            watchdog.shutdown()
+        }
+    }
+
+    @Test
+    fun `signature cache expires after TTL and forces fresh verification`() {
+        var probeCount = 0
+        var nowMs = 50_000L
+        val apkPath = "/data/app/~~old==/kerneldroid.nightzuku-old==/base.apk"
+        val watchdog = ManagerIntegrityWatchdog(
+            managerBaseline = baseline,
+            initialManagerSourceDir = apkPath,
+            initialManagerLastUpdateTime = 1_000L,
+            mainHandler = null,
+            probeManager = {
+                probeCount++
+                PackageSignatureVerifier.ProbeResult.Present(matchingSnapshot)
+            },
+            getManagerPackageInfo = { makePackageInfo(apkPath, 1_000L) },
+            isFileReadable = { true },
+            onExit = {},
+            sleepFn = {},
+            clockElapsedRealtimeMs = { nowMs },
+            verificationCacheTtlMs = 10_000L
+        )
+        try {
+            assertTrue(watchdog.verifyManagerSignature())
+            assertEquals(1, probeCount)
+
+            // Still valid at TTL - 1ms
+            nowMs += 9_999L
+            assertTrue(watchdog.verifyManagerSignature())
+            assertEquals(1, probeCount)
+
+            // Expired at exactly TTL
+            nowMs += 1L
+            assertTrue(watchdog.verifyManagerSignature())
+            assertEquals("TTL expiry must force fresh cryptographic verification", 2, probeCount)
+        } finally {
+            watchdog.shutdown()
+        }
+    }
 }

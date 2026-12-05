@@ -11,9 +11,11 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Future
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.Semaphore
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -68,7 +70,9 @@ internal class NightExecExecutor(
         timedOut: Boolean,
         stdout: ByteArray,
         stderr: ByteArray
-    ) -> Boolean
+    ) -> Boolean,
+    maxConcurrentExecFast: Int = EXEC_FAST_MAX_CONCURRENT,
+    private val execFastAcquireTimeoutMs: Long = EXEC_FAST_ACQUIRE_TIMEOUT_MS
 ) {
 
     private data class ExecCallKey(val uid: Int, val pid: Int, val callId: Long)
@@ -133,6 +137,31 @@ internal class NightExecExecutor(
     private val execDispatchThreadSeq = AtomicInteger(0)
     private val execIoThreadSeq = AtomicInteger(0)
     private val activeExecCalls = ConcurrentHashMap<ExecCallKey, ActiveExecHandle>()
+
+    /**
+     * Bounds concurrent synchronous `execFast` / `execFastFd` calls so a single rogue or buggy
+     * authorized app cannot saturate the Binder thread pool (16 threads).
+     */
+    private val execFastSemaphore = Semaphore(maxConcurrentExecFast.coerceAtLeast(1), true)
+
+    internal fun availableExecFastPermits(): Int = execFastSemaphore.availablePermits()
+
+    internal fun <T> withExecFastPermit(block: () -> T): T {
+        val acquired = try {
+            execFastSemaphore.tryAcquire(execFastAcquireTimeoutMs, TimeUnit.MILLISECONDS)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IllegalStateException("Interrupted while waiting for execFast permit", e)
+        }
+        if (!acquired) {
+            throw IllegalStateException("Too many concurrent execFast requests")
+        }
+        return try {
+            block()
+        } finally {
+            execFastSemaphore.release()
+        }
+    }
 
     /** Dedicated pool for dispatching outer async command tasks (`execAsync` / `execAsyncFd`). */
     private val execDispatchPool = ThreadPoolExecutor(
@@ -205,7 +234,9 @@ internal class NightExecExecutor(
             throw t
         }
         service.enforceShellExecution("execFast", callingUid, callingPid)
-        val out = executeCommandBounded(decoded.cmd, decoded.env, decoded.dir, timeoutMs)
+        val out = withExecFastPermit {
+            executeCommandBounded(decoded.cmd, decoded.env, decoded.dir, timeoutMs)
+        }
 
         reply.writeNoException()
         reply.writeInt(out.exitCode)
@@ -311,7 +342,9 @@ internal class NightExecExecutor(
         val dir = data.readString()
         val timeoutMs = data.readLong().coerceIn(100L, 300_000L)
 
-        val out = executeCommandBounded(cmd, env, dir, timeoutMs)
+        val out = withExecFastPermit {
+            executeCommandBounded(cmd, env, dir, timeoutMs)
+        }
 
         reply.writeNoException()
         reply.writeInt(out.exitCode)
@@ -558,7 +591,10 @@ internal class NightExecExecutor(
 
         try {
             process.outputStream.close()
-        } catch (_: Throwable) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            logger.d("Failed to close child process stdin", t)
         }
 
         var submittedStdout: Future<*>? = null
@@ -637,7 +673,15 @@ internal class NightExecExecutor(
                     }
                 }
             }
-        } catch (_: Throwable) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            logger.d("Stopped draining process output stream", t)
         }
+    }
+
+    companion object {
+        internal const val EXEC_FAST_MAX_CONCURRENT = 4
+        internal const val EXEC_FAST_ACQUIRE_TIMEOUT_MS = 250L
     }
 }

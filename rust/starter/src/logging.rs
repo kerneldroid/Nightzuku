@@ -101,6 +101,7 @@ pub fn current_epoch_ms() -> u128 {
 
 /// Encodes arbitrary bytes into standard Base64 (`A-Za-z0-9+/=`) without line wraps so snapshots
 /// can be passed safely through `content call --arg base64:...` without shell escaping issues.
+#[allow(dead_code)]
 pub fn base64_encode(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);

@@ -18,7 +18,11 @@ import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import rikka.shizuku.ShizukuApiConstants
+import rikka.shizuku.server.util.Logger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -227,6 +231,149 @@ class NightServiceEndpointValidationTest {
         } finally {
             unknownData.recycle()
             unknownReply.recycle()
+        }
+    }
+
+    @Test
+    fun `execFast enforces concurrent permit cap and releases permits on completion and failure`() {
+        val service = mock(ShizukuService::class.java)
+        val executor = NightExecExecutor(
+            service = service,
+            logger = Logger("NightExecTest"),
+            notifyExecResult = { _, _, _, _, _, _ -> true },
+            maxConcurrentExecFast = NightExecExecutor.EXEC_FAST_MAX_CONCURRENT,
+            execFastAcquireTimeoutMs = 100L
+        )
+        val pool = Executors.newFixedThreadPool(NightExecExecutor.EXEC_FAST_MAX_CONCURRENT)
+        try {
+            assertEquals(NightExecExecutor.EXEC_FAST_MAX_CONCURRENT, executor.availableExecFastPermits())
+
+            val allEntered = CountDownLatch(NightExecExecutor.EXEC_FAST_MAX_CONCURRENT)
+            val releaseHolders = CountDownLatch(1)
+
+            val holders = (0 until NightExecExecutor.EXEC_FAST_MAX_CONCURRENT).map {
+                pool.submit {
+                    executor.withExecFastPermit {
+                        allEntered.countDown()
+                        assertTrue(releaseHolders.await(5, TimeUnit.SECONDS))
+                    }
+                }
+            }
+
+            assertTrue("All 4 execFast permits should be acquired", allEntered.await(5, TimeUnit.SECONDS))
+            assertEquals(0, executor.availableExecFastPermits())
+
+            val overflow = assertThrows(IllegalStateException::class.java) {
+                executor.withExecFastPermit { Unit }
+            }
+            assertEquals("Too many concurrent execFast requests", overflow.message)
+
+            releaseHolders.countDown()
+            holders.forEach { it.get(5, TimeUnit.SECONDS) }
+            assertEquals(
+                "All permits must be released after completion",
+                NightExecExecutor.EXEC_FAST_MAX_CONCURRENT,
+                executor.availableExecFastPermits()
+            )
+
+            // Verify permit release in finally even when the executed block throws
+            assertThrows(RuntimeException::class.java) {
+                executor.withExecFastPermit<Unit> { throw RuntimeException("simulated failure") }
+            }
+            assertEquals(
+                "Permit must be released when execution throws",
+                NightExecExecutor.EXEC_FAST_MAX_CONCURRENT,
+                executor.availableExecFastPermits()
+            )
+            assertEquals("ok", executor.withExecFastPermit { "ok" })
+        } finally {
+            pool.shutdownNow()
+            executor.shutdown()
+        }
+    }
+
+    @Test
+    fun `NightServiceEndpoint TRANSACTION_EXEC_FAST rejects saturation with IllegalStateException`() {
+        val service = mock(ShizukuService::class.java)
+        doNothing().`when`(service).enforceShellExecution(anyString(), anyInt(), anyInt())
+        `when`(service.resolveManagerApkPathNoThrow()).thenReturn(null)
+
+        val endpoint = NightServiceEndpoint(service)
+        val pool = Executors.newFixedThreadPool(NightExecExecutor.EXEC_FAST_MAX_CONCURRENT)
+        try {
+            val started = CountDownLatch(NightExecExecutor.EXEC_FAST_MAX_CONCURRENT)
+            val holders = (0 until NightExecExecutor.EXEC_FAST_MAX_CONCURRENT).map {
+                pool.submit {
+                    val data = Parcel.obtain()
+                    val reply = Parcel.obtain()
+                    try {
+                        data.writeInterfaceToken(NightProtocol.DESCRIPTOR)
+                        data.writeStringArray(arrayOf("/bin/sh", "-c", "sleep 0.6"))
+                        data.writeStringArray(null)
+                        data.writeString(null)
+                        data.writeLong(5_000L)
+                        data.setDataPosition(0)
+                        started.countDown()
+                        endpoint.transact(NightProtocol.TRANSACTION_EXEC_FAST, data, reply, 0)
+                        reply.setDataPosition(0)
+                        reply.readException()
+                        assertEquals(0, reply.readInt())
+                    } finally {
+                        data.recycle()
+                        reply.recycle()
+                    }
+                }
+            }
+
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            // Give the 4 binder calls a brief moment to enter execFast and hold all 4 permits
+            Thread.sleep(100L)
+
+            val overflowData = Parcel.obtain()
+            val overflowReply = Parcel.obtain()
+            try {
+                overflowData.writeInterfaceToken(NightProtocol.DESCRIPTOR)
+                overflowData.writeStringArray(arrayOf("/bin/sh", "-c", "echo overflow"))
+                overflowData.writeStringArray(null)
+                overflowData.writeString(null)
+                overflowData.writeLong(5_000L)
+                overflowData.setDataPosition(0)
+                endpoint.transact(NightProtocol.TRANSACTION_EXEC_FAST, overflowData, overflowReply, 0)
+                overflowReply.setDataPosition(0)
+                val ex = assertThrows(IllegalStateException::class.java) {
+                    overflowReply.readException()
+                }
+                assertEquals("Too many concurrent execFast requests", ex.message)
+            } finally {
+                overflowData.recycle()
+                overflowReply.recycle()
+            }
+
+            holders.forEach { it.get(5, TimeUnit.SECONDS) }
+
+            // After holders finish, permits are released and a subsequent execFast succeeds
+            val okData = Parcel.obtain()
+            val okReply = Parcel.obtain()
+            try {
+                okData.writeInterfaceToken(NightProtocol.DESCRIPTOR)
+                okData.writeStringArray(arrayOf("/bin/sh", "-c", "echo recovered"))
+                okData.writeStringArray(null)
+                okData.writeString(null)
+                okData.writeLong(5_000L)
+                okData.setDataPosition(0)
+                endpoint.transact(NightProtocol.TRANSACTION_EXEC_FAST, okData, okReply, 0)
+                okReply.setDataPosition(0)
+                okReply.readException()
+                assertEquals(0, okReply.readInt())
+                assertEquals(0, okReply.readInt())
+                assertEquals("recovered", String(okReply.createByteArray() ?: ByteArray(0)).trim())
+            } finally {
+                okData.recycle()
+                okReply.recycle()
+            }
+        } finally {
+            pool.shutdownNow()
+            endpoint.shutdown()
         }
     }
 }

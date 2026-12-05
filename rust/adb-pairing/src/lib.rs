@@ -268,7 +268,7 @@ extern "system" fn native_msg<'local>(
             }
         }
     }))
-    .unwrap_or_else(|_| std::ptr::null_mut())
+    .unwrap_or(std::ptr::null_mut())
 }
 
 extern "system" fn native_init_cipher<'local>(
@@ -422,7 +422,7 @@ extern "system" fn native_encrypt<'local>(
             }
         }
     }))
-    .unwrap_or_else(|_| std::ptr::null_mut())
+    .unwrap_or(std::ptr::null_mut())
 }
 
 extern "system" fn native_decrypt<'local>(
@@ -494,7 +494,7 @@ extern "system" fn native_decrypt<'local>(
             }
         }
     }))
-    .unwrap_or_else(|_| std::ptr::null_mut())
+    .unwrap_or(std::ptr::null_mut())
 }
 
 extern "system" fn native_destroy<'local>(_env: JNIEnv<'local>, _this: JObject<'local>, ptr: jlong) {
@@ -514,7 +514,7 @@ extern "system" fn native_get_error_log<'local>(
             Err(_) => std::ptr::null_mut(),
         }
     }))
-    .unwrap_or_else(|_| std::ptr::null_mut())
+    .unwrap_or(std::ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]

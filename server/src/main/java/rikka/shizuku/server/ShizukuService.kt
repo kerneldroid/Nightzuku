@@ -300,12 +300,15 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         return false
     }
 
-    internal fun verifyManagerSignature(allowGraceRetry: Boolean = false): Boolean {
-        return integrityWatchdog.verifyManagerSignature(allowGraceRetry)
+    internal fun verifyManagerSignature(
+        allowGraceRetry: Boolean = false,
+        forceFresh: Boolean = false
+    ): Boolean {
+        return integrityWatchdog.verifyManagerSignature(allowGraceRetry, forceFresh)
     }
 
     internal fun reconcileManagerAndClients() {
-        verifyManagerSignature(allowGraceRetry = true)
+        verifyManagerSignature(allowGraceRetry = true, forceFresh = true)
         userServiceManager.reconcileUserServicePackages()
         permissionCoordinator.reconcileRuntimePermissionRevocations()
         permissionCoordinator.reconcileExpiredAccessTimers()

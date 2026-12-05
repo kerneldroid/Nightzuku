@@ -80,6 +80,7 @@ fn open_verified_lock_dir(euid: libc::uid_t) -> Option<c_int> {
         return None;
     }
     let st = unsafe { stat_buf.assume_init() };
+    #[allow(clippy::unnecessary_cast)]
     let is_dir = (st.st_mode as u32 & libc::S_IFMT as u32) == libc::S_IFDIR as u32;
     if !is_dir || st.st_uid != euid {
         unsafe {
@@ -145,6 +146,7 @@ pub(crate) fn acquire_startup_lock_with_retries(
         return None;
     }
     let st = unsafe { stat_buf.assume_init() };
+    #[allow(clippy::unnecessary_cast)]
     let is_regular = (st.st_mode as u32 & libc::S_IFMT as u32) == libc::S_IFREG as u32;
     if !is_regular || st.st_uid != euid {
         unsafe {
