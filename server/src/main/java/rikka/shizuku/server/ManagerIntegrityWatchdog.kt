@@ -15,6 +15,7 @@ import kerneldroid.nightzuku.util.PackageSignatureVerifier
 import rikka.shizuku.nightdog.NightDog
 import rikka.shizuku.server.util.Android17Compat
 import rikka.shizuku.server.util.ServerSmartLogCollector
+import rikka.shizuku.server.util.UsersCompat
 
 /**
  * Coordinates manager cryptographic signature verification, in-place APK update handoff detection,
@@ -285,6 +286,9 @@ internal class ManagerIntegrityWatchdog(
                         override fun onServiceRecovered(name: String) {
                             Service.LOGGER.i("NightDog: system service '%s' recovered, refreshing bindings", name)
                             Android17Compat.invalidate(name)
+                            if (name == Context.ACTIVITY_SERVICE) {
+                                UsersCompat.invalidateActivityManager()
+                            }
                             handler.post {
                                 if (name == Context.ACTIVITY_SERVICE) {
                                     onActivityServiceRecovered()

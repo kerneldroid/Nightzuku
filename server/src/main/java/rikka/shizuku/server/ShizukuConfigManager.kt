@@ -121,36 +121,45 @@ class ShizukuConfigManager : ConfigManager() {
         }
 
         // Import pre-existing runtime permission grants for Nightzuku's own declared permission
-        // only within users allowed by the active user isolation policy (never probing Knox/isolated profiles).
-        for (userId in getAllowedUserIds()) {
-            for (pi in InstalledPackagesCompat.getInstalledPackagesNoThrow(
-                PackageManager.GET_PERMISSIONS.toLong(), userId
-            )) {
-                val applicationInfo = pi.applicationInfo ?: continue
-                val requestedPermissions = pi.requestedPermissions ?: continue
-                if (!requestedPermissions.contains(ServerConstants.PERMISSION)) {
-                    continue
-                }
+        // only when the permission is genuinely owned as dangerous by the verified manager package
+        // and only within users allowed by the active user isolation policy (never probing Knox/isolated profiles).
+        if (Android17Compat.isPermissionOwnedAsDangerous(ServerConstants.PERMISSION, ManagerIdentity.packageName)) {
+            for (userId in getAllowedUserIds()) {
+                for (pi in InstalledPackagesCompat.getInstalledPackagesNoThrow(
+                    PackageManager.GET_PERMISSIONS.toLong(), userId
+                )) {
+                    val applicationInfo = pi.applicationInfo ?: continue
+                    val requestedPermissions = pi.requestedPermissions ?: continue
+                    if (!requestedPermissions.contains(ServerConstants.PERMISSION)) {
+                        continue
+                    }
 
-                val uid = applicationInfo.uid
-                if (findLocked(uid) != null) {
-                    continue
-                }
+                    val uid = applicationInfo.uid
+                    if (findLocked(uid) != null) {
+                        continue
+                    }
 
-                val allowed = try {
-                    Android17Compat.checkPermission(ServerConstants.PERMISSION, uid) == PackageManager.PERMISSION_GRANTED
-                } catch (e: Throwable) {
-                    ConfigManager.LOGGER.w("checkPermission")
-                    continue
-                }
+                    val allowed = try {
+                        Android17Compat.checkPermission(ServerConstants.PERMISSION, uid) == PackageManager.PERMISSION_GRANTED
+                    } catch (e: Throwable) {
+                        ConfigManager.LOGGER.w("checkPermission")
+                        continue
+                    }
 
-                if (allowed) {
-                    val packages = ArrayList<String>()
-                    packages.add(pi.packageName)
-                    updateLocked(uid, packages, ConfigManager.MASK_PERMISSION, ConfigManager.FLAG_ALLOWED)
-                    changed = true
+                    if (allowed) {
+                        val packages = ArrayList<String>()
+                        packages.add(pi.packageName)
+                        updateLocked(uid, packages, ConfigManager.MASK_PERMISSION, ConfigManager.FLAG_ALLOWED)
+                        changed = true
+                    }
                 }
             }
+        } else {
+            ConfigManager.LOGGER.w(
+                "Skipping startup OS permission import: %s is not owned as dangerous by %s",
+                ServerConstants.PERMISSION,
+                ManagerIdentity.packageName
+            )
         }
 
         if (changed) {

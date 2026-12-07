@@ -3,7 +3,9 @@ package rikka.shizuku.server.util
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.UserInfo
+import android.os.Build
 import android.os.IBinder
+import android.os.IInterface
 import android.os.IUserManager
 import android.os.RemoteException
 import android.os.ServiceManager
@@ -11,14 +13,24 @@ import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import rikka.hidden.compat.UserManagerApis
 import rikka.hidden.compat.util.SystemServiceBinder
+import rikka.shizuku.common.util.PlatformUsers
+import rikka.shizuku.server.ManagerIdentity
 
 /**
- * Multi-user enumeration and foreground user resolution helpers compatible with Android 17 QPR1+.
+ * Multi-user enumeration and foreground user resolution helpers compatible with Android 17+.
  *
- * Android 17 QPR1 narrowed `IUserManager.getUsers` to the single-boolean signature
- * `getUsers(boolean excludeDying)`, causing 3-boolean hidden-compat calls to throw `NoSuchMethodError`.
+ * Android 17 narrowed `IUserManager.getUsers` to the single-boolean signature
+ * `getUsers(boolean excludeDying)`, causing 3-boolean hidden-compat calls to throw
+ * `NoSuchMethodError` (an `IncompatibleClassChangeError`).
  */
 object UsersCompat {
+
+    private const val API_ANDROID_17 = 37
+
+    private enum class GetUsersMode {
+        THREE_ARG,
+        SINGLE_ARG
+    }
 
     private val LOGGER = Logger("UsersCompat")
 
@@ -27,10 +39,16 @@ object UsersCompat {
     }
 
     @Volatile
+    private var resolvedGetUsersMode: GetUsersMode? = null
+
+    @Volatile
     private var cachedActivityManager: Any? = null
 
     @Volatile
     private var cachedGetCurrentUserMethod: Method? = null
+
+    @Volatile
+    private var cachedGetProfileParentMethod: Method? = null
 
     @JvmStatic
     @Throws(RemoteException::class)
@@ -41,25 +59,89 @@ object UsersCompat {
         singleArgFallback: (Boolean) -> List<UserInfo> = { dying ->
             userManagerBinder.get()?.getUsers(dying).orEmpty()
         }
+    ): List<UserInfo> = getUsersInternal(
+        excludePartial = excludePartial,
+        excludeDying = excludeDying,
+        excludePreCreated = excludePreCreated,
+        sdkInt = Build.VERSION.SDK_INT,
+        singleArgFallback = singleArgFallback
+    )
+
+    @Throws(RemoteException::class)
+    internal fun getUsersInternal(
+        excludePartial: Boolean = true,
+        excludeDying: Boolean = true,
+        excludePreCreated: Boolean = true,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        singleArgFallback: (Boolean) -> List<UserInfo> = { dying ->
+            userManagerBinder.get()?.getUsers(dying).orEmpty()
+        }
     ): List<UserInfo> {
-        return try {
-            UserManagerApis.getUsers(excludePartial, excludeDying, excludePreCreated)
-        } catch (_: NoSuchMethodError) {
-            singleArgFallback(excludeDying)
+        val preferred = resolvedGetUsersMode ?: if (sdkInt < Build.VERSION_CODES.R || sdkInt >= API_ANDROID_17) {
+            GetUsersMode.SINGLE_ARG
+        } else {
+            GetUsersMode.THREE_ARG
+        }
+
+        return if (preferred == GetUsersMode.SINGLE_ARG) {
+            try {
+                val users = filterSingleArgUsers(
+                    singleArgFallback(excludeDying),
+                    excludePartial = excludePartial,
+                    excludePreCreated = excludePreCreated
+                )
+                resolvedGetUsersMode = GetUsersMode.SINGLE_ARG
+                users
+            } catch (_: IncompatibleClassChangeError) {
+                val users = UserManagerApis.getUsers(excludePartial, excludeDying, excludePreCreated)
+                resolvedGetUsersMode = GetUsersMode.THREE_ARG
+                users
+            }
+        } else {
+            try {
+                val users = UserManagerApis.getUsers(excludePartial, excludeDying, excludePreCreated)
+                resolvedGetUsersMode = GetUsersMode.THREE_ARG
+                users
+            } catch (_: IncompatibleClassChangeError) {
+                val users = filterSingleArgUsers(
+                    singleArgFallback(excludeDying),
+                    excludePartial = excludePartial,
+                    excludePreCreated = excludePreCreated
+                )
+                resolvedGetUsersMode = GetUsersMode.SINGLE_ARG
+                users
+            }
+        }
+    }
+
+    internal fun resetGetUsersModeForTest() {
+        resolvedGetUsersMode = null
+    }
+
+    private fun filterSingleArgUsers(
+        users: List<UserInfo>,
+        excludePartial: Boolean,
+        excludePreCreated: Boolean
+    ): List<UserInfo> {
+        if (!excludePartial && !excludePreCreated) return users
+        return users.filter { user ->
+            (!excludePartial || !PlatformUsers.isPartialUser(user)) &&
+                (!excludePreCreated || !PlatformUsers.isPreCreatedUser(user))
         }
     }
 
     @JvmStatic
     fun getUserIdsNoThrow(): List<Int> {
+        val fallbackUserId = ManagerIdentity.userId
         return try {
             val users = getUsers(excludePartial = true, excludeDying = true, excludePreCreated = true)
             val ids = LinkedHashSet<Int>(users.size)
             for (user in users) {
                 ids.add(user.id)
             }
-            if (ids.isEmpty()) listOf(0) else ids.toList()
+            if (ids.isEmpty()) listOf(fallbackUserId) else ids.toList()
         } catch (t: Throwable) {
-            LOGGER.w(t, "Failed to enumerate users, falling back to user 0")
+            LOGGER.w(t, "Failed to enumerate users, falling back to user %d", fallbackUserId)
             ServerSmartLogCollector.recordQprCompatFailure(
                 operationName = "GET_USERS",
                 serviceName = Context.USER_SERVICE,
@@ -69,7 +151,7 @@ object UsersCompat {
                 methodKeywords = listOf("getUsers", "getUserInfo", "getAliveUsers"),
                 failure = t
             )
-            listOf(0)
+            listOf(fallbackUserId)
         }
     }
 
@@ -85,8 +167,10 @@ object UsersCompat {
 
     fun getProfileParentId(userId: Int): Int? = runCatching {
         val service = userManagerBinder.get() ?: return@runCatching null
-        val parent = IUserManager::class.java.getMethod("getProfileParent", Int::class.javaPrimitiveType)
-            .invoke(service, userId) as? UserInfo
+        val method = cachedGetProfileParentMethod ?: IUserManager::class.java
+            .getMethod("getProfileParent", Int::class.javaPrimitiveType)
+            .also { cachedGetProfileParentMethod = it }
+        val parent = method.invoke(service, userId) as? UserInfo
         parent?.id
     }.getOrNull()
 
@@ -99,7 +183,13 @@ object UsersCompat {
     @Synchronized
     @Throws(Exception::class)
     private fun resolveActivityManager(): Any {
-        cachedActivityManager?.let { return it }
+        cachedActivityManager?.let { cached ->
+            val alive = (cached as? IInterface)?.asBinder()?.pingBinder() ?: true
+            if (alive) {
+                return cached
+            }
+            cachedActivityManager = null
+        }
         val resolved = try {
             val binder = ServiceManager.getService(Context.ACTIVITY_SERVICE)
                 ?: throw IllegalStateException("activity service unavailable")
@@ -158,7 +248,7 @@ object UsersCompat {
 
     @JvmStatic
     fun isUserForeground(userId: Int): Boolean {
-        val fg = getForegroundUserId() ?: return userId == 0
+        val fg = getForegroundUserId() ?: return userId == ManagerIdentity.userId
         return fg == userId
     }
 }

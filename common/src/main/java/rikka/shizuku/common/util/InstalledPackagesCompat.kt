@@ -7,6 +7,7 @@ import android.os.ServiceManager
 import android.util.Log
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kerneldroid.nightzuku.util.HiddenApiIntrospector
 import kerneldroid.nightzuku.util.SmartLogEngine
@@ -17,6 +18,37 @@ object InstalledPackagesCompat {
     private const val ANDROID_13 = 33
     private const val PARCELED_LIST_SLICE = "android.content.pm.ParceledListSlice"
     private val reportedFailureOnce = AtomicBoolean(false)
+
+    private class ServicesHolder(
+        val holder: Any,
+        val getMethod: Method
+    )
+
+    private class ActivityThreadReflection(
+        val currentActivityThread: Method,
+        val getApplication: Method,
+        val systemMain: Method,
+        val getSystemContext: Method
+    )
+
+    private val servicesHolderLock = Any()
+    @Volatile
+    private var servicesHolderResolved = false
+    @Volatile
+    private var cachedServicesHolder: ServicesHolder? = null
+
+    @Volatile
+    private var cachedPmStubAsInterface: Method? = null
+
+    private val activityThreadLock = Any()
+    @Volatile
+    private var cachedActivityThreadReflection: ActivityThreadReflection? = null
+
+    private val installedPackagesLongMethods = ConcurrentHashMap<Class<*>, Method>()
+    private val installedPackagesIntMethods = ConcurrentHashMap<Class<*>, Method>()
+    private val installedPackagesAsUserMethods = ConcurrentHashMap<Class<*>, Method>()
+    private val contextGetPackageManagerMethods = ConcurrentHashMap<Class<*>, Method>()
+    private val getListMethods = ConcurrentHashMap<Class<*>, Method>()
 
     @JvmStatic
     fun getInstalledPackagesNoThrow(flags: Long, userId: Int): List<PackageInfo> {
@@ -66,7 +98,7 @@ object InstalledPackagesCompat {
         if (Build.VERSION.SDK_INT < ANDROID_13) {
             try {
                 val packageManager = getContextPackageManager()
-                val method = packageManager.javaClass.getMethod("getInstalledPackagesAsUser", Int::class.java, Int::class.java)
+                val method = resolveInstalledPackagesAsUserMethod(packageManager.javaClass)
                 val result = invoke(method, packageManager, flags.toInt(), userId)
                 return if (result == null) emptyList() else result as List<PackageInfo>
             } catch (e: NoSuchMethodException) {
@@ -77,73 +109,158 @@ object InstalledPackagesCompat {
         }
 
         val packageManager = getPackageManager()
-        val method: Method
-        val result: Any?
+        return getInstalledPackagesFromProxy(packageManager, flags, userId, Build.VERSION.SDK_INT)
+    }
 
-        if (Build.VERSION.SDK_INT >= ANDROID_13) {
-            method = packageManager.javaClass.getMethod("getInstalledPackages", Long::class.java, Int::class.java)
-            result = invoke(method, packageManager, flags, userId)
+    @Suppress("UNCHECKED_CAST")
+    internal fun getInstalledPackagesFromProxy(
+        packageManager: Any,
+        flags: Long,
+        userId: Int,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): List<PackageInfo> {
+        val result: Any? = if (sdkInt >= ANDROID_13) {
+            val method = resolveInstalledPackagesMethod(packageManager.javaClass, useLongFlags = true)
+            invoke(method, packageManager, flags, userId)
         } else {
-            method = packageManager.javaClass.getMethod("getInstalledPackages", Int::class.java, Int::class.java)
-            result = invoke(method, packageManager, flags.toInt(), userId)
+            val method = resolveInstalledPackagesMethod(packageManager.javaClass, useLongFlags = false)
+            invoke(method, packageManager, flags.toInt(), userId)
         }
 
         if (result == null) {
             return emptyList()
         }
 
-        val resultClassName = result.javaClass.name
+        val resultClass = result.javaClass
+        val resultClassName = resultClass.name
         if (resultClassName.startsWith(PARCELED_LIST_SLICE) || resultClassName.contains("PackageInfoList")) {
-            val list = result.javaClass.getMethod("getList").invoke(result)
+            val list = invoke(resolveGetListMethod(resultClass), result)
             return if (list == null) emptyList() else list as List<PackageInfo>
         }
 
-        val fallbackGetList = runCatching { result.javaClass.getMethod("getList") }.getOrNull()
+        val fallbackGetList = runCatching { resolveGetListMethod(resultClass) }.getOrNull()
         if (fallbackGetList != null) {
             recordSmartFailure(
                 flags,
                 userId,
                 IllegalStateException("QPR return type drift detected: $resultClassName (recovered via getList())")
             )
-            val list = fallbackGetList.invoke(result)
+            val list = invoke(fallbackGetList, result)
             return if (list == null) emptyList() else list as List<PackageInfo>
         }
 
         throw IllegalStateException("Unsupported getInstalledPackages return type: $resultClassName")
     }
 
-    private fun getPackageManager(): Any {
-        // The hidden compat holder is renamed/field-stripped by R8 in release builds.
-        // Keep the reflection path for the manager, then fall back to the real system binder
-        // (usable in shizuku_server, which runs as shell/root).
-        try {
-            val servicesClass = Class.forName("rikka.hidden.compat.Services")
-            val field = servicesClass.getDeclaredField("packageManager")
-            field.setAccessible(true)
-            val service = field.get(null)
-            return service.javaClass.getMethod("get").invoke(service)!!
-        } catch (_: Throwable) {
-            val binder: IBinder = ServiceManager.getService("package")
-                ?: throw IllegalStateException("package service is unavailable")
-            val stub = Class.forName("android.content.pm.IPackageManager\$Stub")
-            return stub.getDeclaredMethod("asInterface", IBinder::class.java)
-                .invoke(null, binder)!!
+    private fun resolveInstalledPackagesMethod(proxyClass: Class<*>, useLongFlags: Boolean): Method {
+        val cache = if (useLongFlags) installedPackagesLongMethods else installedPackagesIntMethods
+        cache[proxyClass]?.let { return it }
+        val flagsType = if (useLongFlags) Long::class.java else Int::class.java
+        val method = proxyClass.getMethod("getInstalledPackages", flagsType, Int::class.java)
+        cache.putIfAbsent(proxyClass, method)
+        return method
+    }
+
+    private fun resolveInstalledPackagesAsUserMethod(pmClass: Class<*>): Method {
+        installedPackagesAsUserMethods[pmClass]?.let { return it }
+        val method = pmClass.getMethod("getInstalledPackagesAsUser", Int::class.java, Int::class.java)
+        installedPackagesAsUserMethods.putIfAbsent(pmClass, method)
+        return method
+    }
+
+    private fun resolveGetListMethod(containerClass: Class<*>): Method {
+        getListMethods[containerClass]?.let { return it }
+        val method = containerClass.getMethod("getList")
+        getListMethods.putIfAbsent(containerClass, method)
+        return method
+    }
+
+    private fun resolveServicesHolder(): ServicesHolder? {
+        if (servicesHolderResolved) return cachedServicesHolder
+        synchronized(servicesHolderLock) {
+            if (servicesHolderResolved) return cachedServicesHolder
+            cachedServicesHolder = try {
+                val servicesClass = Class.forName("rikka.hidden.compat.Services")
+                val field = servicesClass.getDeclaredField("packageManager")
+                field.isAccessible = true
+                val holder = field.get(null)
+                if (holder != null) {
+                    ServicesHolder(holder, holder.javaClass.getMethod("get"))
+                } else {
+                    null
+                }
+            } catch (_: Throwable) {
+                null
+            }
+            servicesHolderResolved = true
+            return cachedServicesHolder
         }
     }
 
+    private fun resolvePmStubAsInterface(): Method {
+        cachedPmStubAsInterface?.let { return it }
+        val stub = Class.forName("android.content.pm.IPackageManager\$Stub")
+        val method = stub.getDeclaredMethod("asInterface", IBinder::class.java)
+        cachedPmStubAsInterface = method
+        return method
+    }
+
+    private fun resolveActivityThreadReflection(): ActivityThreadReflection {
+        cachedActivityThreadReflection?.let { return it }
+        synchronized(activityThreadLock) {
+            cachedActivityThreadReflection?.let { return it }
+            val activityThreadClass = Class.forName("android.app.ActivityThread")
+            val resolved = ActivityThreadReflection(
+                currentActivityThread = activityThreadClass.getMethod("currentActivityThread"),
+                getApplication = activityThreadClass.getMethod("getApplication"),
+                systemMain = activityThreadClass.getMethod("systemMain"),
+                getSystemContext = activityThreadClass.getMethod("getSystemContext")
+            )
+            cachedActivityThreadReflection = resolved
+            return resolved
+        }
+    }
+
+    private fun resolveContextGetPackageManager(contextClass: Class<*>): Method {
+        contextGetPackageManagerMethods[contextClass]?.let { return it }
+        val method = contextClass.getMethod("getPackageManager")
+        contextGetPackageManagerMethods.putIfAbsent(contextClass, method)
+        return method
+    }
+
+    private fun getPackageManager(): Any {
+        // The hidden compat holder is kept by R8 via proguard-rules.pro for the manager;
+        // cache only the SystemServiceBinder holder + get() Method, never the returned binder proxy.
+        val servicesHolder = resolveServicesHolder()
+        if (servicesHolder != null) {
+            try {
+                val proxy = invoke(servicesHolder.getMethod, servicesHolder.holder)
+                if (proxy != null) {
+                    return proxy
+                }
+            } catch (_: Throwable) {
+                // Fall back to direct ServiceManager lookup below (usable in shizuku_server).
+            }
+        }
+        val binder: IBinder = ServiceManager.getService("package")
+            ?: throw IllegalStateException("package service is unavailable")
+        return invoke(resolvePmStubAsInterface(), null, binder)
+            ?: throw IllegalStateException("IPackageManager.Stub.asInterface returned null")
+    }
+
     private fun getContextPackageManager(): Any {
-        val activityThreadClass = Class.forName("android.app.ActivityThread")
-        var activityThread: Any? = activityThreadClass.getMethod("currentActivityThread").invoke(null)
+        val at = resolveActivityThreadReflection()
+        var activityThread: Any? = invoke(at.currentActivityThread, null)
         if (activityThread != null) {
-            val application = activityThreadClass.getMethod("getApplication").invoke(activityThread)
+            val application = invoke(at.getApplication, activityThread)
             if (application != null) {
-                return application.javaClass.getMethod("getPackageManager").invoke(application)!!
+                return invoke(resolveContextGetPackageManager(application.javaClass), application)!!
             }
         }
 
-        activityThread = activityThreadClass.getMethod("systemMain").invoke(null)
-        val systemContext = activityThreadClass.getMethod("getSystemContext").invoke(activityThread)
-        return systemContext.javaClass.getMethod("getPackageManager").invoke(systemContext)!!
+        activityThread = invoke(at.systemMain, null)
+        val systemContext = invoke(at.getSystemContext, activityThread)!!
+        return invoke(resolveContextGetPackageManager(systemContext.javaClass), systemContext)!!
     }
 
     private fun invoke(method: Method, receiver: Any?, vararg args: Any?): Any? {

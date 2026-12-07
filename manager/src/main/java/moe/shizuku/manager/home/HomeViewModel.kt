@@ -14,6 +14,7 @@ import moe.shizuku.manager.model.ServiceStatus
 import moe.shizuku.manager.utils.Logger.LOGGER
 import moe.shizuku.manager.utils.ShizukuSystemApis
 import moe.shizuku.manager.utils.SmartLogManager
+import moe.shizuku.manager.utils.UserHandleCompat
 import rikka.lifecycle.Resource
 import rikka.shizuku.Shizuku
 
@@ -42,7 +43,7 @@ class HomeViewModel : ViewModel() {
             Shizuku.checkRemotePermission("android.permission.GRANT_RUNTIME_PERMISSIONS") == PackageManager.PERMISSION_GRANTED
 
         // Check Nightzuku's own permission rather than legacy moe.shizuku.manager.permission.API_V23
-        ShizukuSystemApis.checkPermission(Manifest.permission.API, BuildConfig.APPLICATION_ID, 0)
+        ShizukuSystemApis.checkPermission(Manifest.permission.API, BuildConfig.APPLICATION_ID, UserHandleCompat.myUserId())
         return ServiceStatus(uid, apiVersion, patchVersion, seContext, permissionTest)
     }
 

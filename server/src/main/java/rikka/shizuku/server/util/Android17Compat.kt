@@ -3,6 +3,7 @@ package rikka.shizuku.server.util
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.PermissionInfo
 import android.content.pm.ProviderInfo
 import android.os.DeadObjectException
 import android.os.IBinder
@@ -34,6 +35,7 @@ object Android17Compat {
         PACKAGE_INFO,
         APPLICATION_INFO,
         RESOLVE_PROVIDER,
+        PERMISSION_INFO,
         CHECK_PERMISSION_PACKAGE,
         CHECK_PERMISSION_UID,
         GRANT_RUNTIME_PERMISSION,
@@ -72,6 +74,7 @@ object Android17Compat {
 
     private val resolutions = HashMap<Operation, Resolution>()
     private val unresolved = HashSet<Operation>()
+    private val verifiedPermissionOwners = HashMap<Pair<String, String>, Boolean>()
 
     @Synchronized
     fun invalidate(serviceName: String) {
@@ -81,14 +84,21 @@ object Android17Compat {
                 packageManagerHolder.failure = null
                 resolutions.entries.removeAll { it.value.backend == Backend.PACKAGE }
                 unresolved.clear()
+                verifiedPermissionOwners.clear()
             }
             Backend.PERMISSION.serviceName -> {
                 permissionManagerHolder.value = null
                 permissionManagerHolder.failure = null
                 resolutions.entries.removeAll { it.value.backend == Backend.PERMISSION }
                 unresolved.clear()
+                verifiedPermissionOwners.clear()
             }
         }
+    }
+
+    @Synchronized
+    internal fun invalidatePermissionOwnerCache() {
+        verifiedPermissionOwners.clear()
     }
 
     @Synchronized
@@ -265,6 +275,116 @@ object Android17Compat {
         } catch (t: Throwable) {
             LOGGER.w(t, "getApplicationInfo(%s, %d) failed", packageName, userId)
             null
+        }
+    }
+
+    private fun callerOpPackageName(): String =
+        if (OsUtils.getUid() == 2000) "com.android.shell" else "android"
+
+    private fun getPermissionInfoOutcome(permissionName: String, flags: Int): Outcome {
+        val opPackageName = callerOpPackageName()
+        return invoke(
+            Operation.PERMISSION_INFO,
+            listOf(
+                Candidate(
+                    Backend.PERMISSION,
+                    "getPermissionInfo",
+                    listOf(STRING, STRING, INT),
+                    listOf(permissionName, opPackageName, flags)
+                ),
+                Candidate(
+                    Backend.PACKAGE,
+                    "getPermissionInfo",
+                    listOf(STRING, STRING, INT),
+                    listOf(permissionName, opPackageName, flags)
+                ),
+                Candidate(
+                    Backend.PACKAGE,
+                    "getPermissionInfo",
+                    listOf(STRING, INT),
+                    listOf(permissionName, flags)
+                )
+            )
+        )
+    }
+
+    fun getPermissionInfo(permissionName: String, flags: Int = 0): PermissionInfo? {
+        val outcome = getPermissionInfoOutcome(permissionName, flags)
+        if (!outcome.reached || outcome.failure != null) {
+            return null
+        }
+        return outcome.value as? PermissionInfo
+    }
+
+    /**
+     * Verifies that [permissionName] is declared by [expectedOwnerPackage] with base protection
+     * level [PermissionInfo.PROTECTION_DANGEROUS]. Fails closed (`false`) if the permission is
+     * missing, owned by a different package (squatted), declared with a non-dangerous protection
+     * level (such as `normal`), or cannot be queried.
+     */
+    fun isPermissionOwnedAsDangerous(
+        permissionName: String,
+        expectedOwnerPackage: String
+    ): Boolean = isPermissionOwnedAsDangerousInternal(permissionName, expectedOwnerPackage) { perm ->
+        val outcome = getPermissionInfoOutcome(perm, 0)
+        if (!outcome.reached || outcome.failure != null) {
+            LOGGER.w(
+                outcome.failure,
+                "Unable to verify permission %s owner via system service; failing closed",
+                perm
+            )
+            false to null
+        } else {
+            true to (outcome.value as? PermissionInfo)
+        }
+    }
+
+    internal fun isPermissionOwnedAsDangerousInternal(
+        permissionName: String,
+        expectedOwnerPackage: String,
+        lookup: (String) -> Pair<Boolean, PermissionInfo?>
+    ): Boolean {
+        val cacheKey = permissionName to expectedOwnerPackage
+        synchronized(this) {
+            verifiedPermissionOwners[cacheKey]?.let { return it }
+        }
+        val (reached, info) = lookup(permissionName)
+        if (!reached) {
+            return false
+        }
+        val valid = isPermissionInfoOwnedAsDangerous(info, expectedOwnerPackage)
+        if (!valid) {
+            LOGGER.w(
+                "Permission %s rejected (owner=%s, expected=%s, protection=0x%x)",
+                permissionName,
+                info?.packageName ?: "<null>",
+                expectedOwnerPackage,
+                info?.let { baseProtectionLevel(it) } ?: -1
+            )
+        }
+        if (info != null) {
+            synchronized(this) {
+                verifiedPermissionOwners[cacheKey] = valid
+            }
+        }
+        return valid
+    }
+
+    internal fun isPermissionInfoOwnedAsDangerous(
+        info: PermissionInfo?,
+        expectedOwnerPackage: String
+    ): Boolean {
+        if (info == null) return false
+        if (info.packageName != expectedOwnerPackage) return false
+        return baseProtectionLevel(info) == PermissionInfo.PROTECTION_DANGEROUS
+    }
+
+    private fun baseProtectionLevel(info: PermissionInfo): Int {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            info.protection
+        } else {
+            @Suppress("DEPRECATION")
+            info.protectionLevel and PermissionInfo.PROTECTION_MASK_BASE
         }
     }
 

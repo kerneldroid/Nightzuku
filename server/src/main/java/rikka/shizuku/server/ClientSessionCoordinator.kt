@@ -2,11 +2,11 @@ package rikka.shizuku.server
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.UserInfo
 import android.os.Binder
 import android.os.Build
 import android.os.Bundle
-import android.os.RemoteException
 import kerneldroid.nightzuku.api.LegacyParcelCodec
 import kerneldroid.nightzuku.api.NightProtocol
 import moe.shizuku.server.IShizukuApplication
@@ -179,14 +179,19 @@ internal class ClientSessionCoordinator(
     }
 
     private fun grantManagerSecureSettings(callingUid: Int) {
-        try {
-            Android17Compat.grantRuntimePermission(
-                ManagerIdentity.packageName,
-                Manifest.permission.WRITE_SECURE_SETTINGS,
-                UserHandleCompat.getUserId(callingUid)
-            )
-        } catch (e: RemoteException) {
-            Service.LOGGER.w(e, "grant WRITE_SECURE_SETTINGS")
+        val userId = UserHandleCompat.getUserId(callingUid)
+        val managerPkg = ManagerIdentity.packageName
+        for (permission in managerAutoGrantPermissions()) {
+            try {
+                if (Android17Compat.checkPermission(permission, managerPkg, userId) == PackageManager.PERMISSION_GRANTED) {
+                    continue
+                }
+                if (!Android17Compat.grantRuntimePermission(managerPkg, permission, userId)) {
+                    Service.LOGGER.w("grant %s did not reach permission service for user %d", permission, userId)
+                }
+            } catch (t: Throwable) {
+                Service.LOGGER.w(t, "grant %s failed for user %d", permission, userId)
+            }
         }
     }
 
@@ -373,6 +378,22 @@ internal class ClientSessionCoordinator(
 
         if (!onetime) {
             permissionCoordinator.syncRuntimePermissionsForUid(requestUid, allowed)
+        }
+    }
+
+    companion object {
+        private const val SDK_ANDROID_16 = 36
+        private const val SDK_ANDROID_17 = 37
+        internal const val PERMISSION_ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+
+        internal fun managerAutoGrantPermissions(sdkInt: Int = Build.VERSION.SDK_INT): List<String> = buildList {
+            add(Manifest.permission.WRITE_SECURE_SETTINGS)
+            if (sdkInt >= SDK_ANDROID_16) {
+                add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            }
+            if (sdkInt >= SDK_ANDROID_17) {
+                add(PERMISSION_ACCESS_LOCAL_NETWORK)
+            }
         }
     }
 }

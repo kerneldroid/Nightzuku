@@ -336,13 +336,21 @@ class DirectBootStartService : Service() {
             var stageIdx = 0
             var refusals = 0
             while (SystemClock.elapsedRealtime() < deadline && stageIdx < STAGED_WINDOWS_MS.size) {
-                if (Settings.Global.getInt(cr, ADB_WIFI_ENABLED, 0) == 1) {
-                    Settings.Global.putInt(cr, ADB_WIFI_ENABLED, 0)
-                    delay(RETOGGLE_GAP_MS)
+                val currentlyEnabled = runCatching {
+                    Settings.Global.getInt(cr, ADB_WIFI_ENABLED, 0)
+                }.getOrDefault(0) == 1
+                if (currentlyEnabled) {
+                    val resetOk = runCatching {
+                        Settings.Global.putInt(cr, ADB_WIFI_ENABLED, 0)
+                    }.onFailure {
+                        Log.w(TAG, "Failed to reset $ADB_WIFI_ENABLED before retry", it)
+                    }.isSuccess
+                    if (resetOk) {
+                        delay(RETOGGLE_GAP_MS)
+                        // Drain any stale emission from before this toggle.
+                        found.tryReceive()
+                    }
                 }
-
-                // Drain any stale emission from before this toggle.
-                found.tryReceive()
 
                 val windowMs = STAGED_WINDOWS_MS[stageIdx]
                 when (val result = tryEnableAndAwaitPort(cr, windowMs, found, scanner)) {
@@ -389,24 +397,37 @@ class DirectBootStartService : Service() {
             callbackFlow {
                 val observer = object : ContentObserver(null) {
                     override fun onChange(selfChange: Boolean) {
-                        if (Settings.Global.getInt(cr, ADB_WIFI_ENABLED, 0) == 0) {
+                        val disabled = runCatching {
+                            Settings.Global.getInt(cr, ADB_WIFI_ENABLED, 0) == 0
+                        }.getOrDefault(false)
+                        if (disabled) {
                             trySend(WirelessAttempt.Refused)
                         }
                     }
                 }
-                cr.registerContentObserver(Settings.Global.getUriFor(ADB_WIFI_ENABLED), false, observer)
+                val observerRegistered = runCatching {
+                    cr.registerContentObserver(Settings.Global.getUriFor(ADB_WIFI_ENABLED), false, observer)
+                }.onFailure {
+                    Log.w(TAG, "Failed to register $ADB_WIFI_ENABLED observer", it)
+                }.isSuccess
 
                 val forwardJob = launch {
                     trySend(found.receive())
                 }
 
-                Settings.Global.putInt(cr, ADB_WIFI_ENABLED, 1)
+                runCatching {
+                    Settings.Global.putInt(cr, ADB_WIFI_ENABLED, 1)
+                }.onFailure {
+                    Log.w(TAG, "Failed to write $ADB_WIFI_ENABLED=1; continuing discovery on existing adbd", it)
+                }
                 scanner.start()
 
                 awaitClose {
                     forwardJob.cancel()
                     scanner.stop()
-                    cr.unregisterContentObserver(observer)
+                    if (observerRegistered) {
+                        runCatching { cr.unregisterContentObserver(observer) }
+                    }
                 }
             }.first()
         } ?: WirelessAttempt.NoPort

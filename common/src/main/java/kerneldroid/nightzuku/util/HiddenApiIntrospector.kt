@@ -246,12 +246,12 @@ object HiddenApiIntrospector {
             Triple(
                 "package",
                 "android.content.pm.IPackageManager",
-                listOf("getPackageInfo", "getApplicationInfo", "getInstalledPackages", "checkUidPermission")
+                listOf("getPackageInfo", "getApplicationInfo", "getInstalledPackages", "checkUidPermission", "getPermissionInfo")
             ),
             Triple(
                 "permissionmgr",
                 "android.permission.IPermissionManager",
-                listOf("checkPermission", "checkUidPermission", "grantRuntimePermission", "revokeRuntimePermission")
+                listOf("checkPermission", "checkUidPermission", "grantRuntimePermission", "revokeRuntimePermission", "getPermissionInfo")
             ),
             Triple(
                 "user",

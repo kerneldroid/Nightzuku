@@ -6,16 +6,18 @@ import android.annotation.SuppressLint
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.os.DeadObjectException
 import android.os.IBinder
+import android.os.IInterface
 import android.os.RemoteException
 import android.os.ServiceManager
 import rikka.hidden.compat.PackageManagerApis
 import rikka.hidden.compat.PermissionManagerApis
-import rikka.hidden.compat.UserManagerApis
 import rikka.hidden.compat.util.SystemServiceBinder
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
 import rikka.shizuku.common.util.InstalledPackagesCompat
+import rikka.shizuku.server.util.UsersCompat
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 
@@ -29,6 +31,8 @@ object ShizukuSystemApis {
     @Volatile
     private var sPackageManager: Any? = null
     @Volatile
+    private var sPackageManagerClass: Class<*>? = null
+    @Volatile
     private var getInstalledPackagesMethod: Method? = null
     @Volatile
     private var getPackageInfoMethod: Method? = null
@@ -39,6 +43,8 @@ object ShizukuSystemApis {
 
     @Volatile
     private var sPermissionManager: Any? = null
+    @Volatile
+    private var sPermissionManagerClass: Class<*>? = null
     @Volatile
     private var grantRuntimePermissionMethod: Method? = null
     @Volatile
@@ -52,100 +58,182 @@ object ShizukuSystemApis {
         }
     }
 
+    private fun isProxyAlive(proxy: Any?): Boolean {
+        val binder = (proxy as? IInterface)?.asBinder() ?: return false
+        return runCatching { binder.pingBinder() }.getOrDefault(false)
+    }
+
+    private fun isDeadObject(t: Throwable?): Boolean {
+        var cur = t
+        while (cur != null) {
+            if (cur is DeadObjectException) return true
+            cur = cur.cause
+        }
+        return false
+    }
+
     @Synchronized
-    private fun getPackageManager(): Any? {
-        if (sPackageManager == null) {
-            try {
-                val packageManagerStub = Class.forName("android.content.pm.IPackageManager\$Stub")
-                val rawBinder = ServiceManager.getService("package") ?: return null
-                val pmBinder = ShizukuBinderWrapper(rawBinder)
-                sPackageManager = packageManagerStub.getDeclaredMethod("asInterface", IBinder::class.java).invoke(null, pmBinder)
-                sPackageManager?.let { pm ->
-                    val string = String::class.java
-                    val long = Long::class.javaPrimitiveType!!
-                    val int = Int::class.javaPrimitiveType!!
-                    fun signature(vararg types: Class<*>): Array<out Class<*>> = types
-                    for (method in pm.javaClass.methods) {
-                        when (method.name) {
-                            "getInstalledPackages" -> when {
-                                method.parameterTypes.contentEquals(signature(long, int)) ->
-                                    getInstalledPackagesMethod = method
-                                getInstalledPackagesMethod == null &&
-                                    method.parameterTypes.contentEquals(signature(int, int)) ->
-                                    getInstalledPackagesMethod = method
-                            }
-                            "getPackageInfo" -> when {
-                                method.parameterTypes.contentEquals(signature(string, long, int)) ->
-                                    getPackageInfoMethod = method
-                                getPackageInfoMethod == null &&
-                                    method.parameterTypes.contentEquals(signature(string, int, int)) ->
-                                    getPackageInfoMethod = method
-                            }
-                            "getApplicationInfo" -> when {
-                                method.parameterTypes.contentEquals(signature(string, long, int)) ->
-                                    getApplicationInfoMethod = method
-                                getApplicationInfoMethod == null &&
-                                    method.parameterTypes.contentEquals(signature(string, int, int)) ->
-                                    getApplicationInfoMethod = method
-                            }
-                            "checkPermission" -> {
-                                if (method.parameterTypes.contentEquals(signature(string, string, int))) {
-                                    pmCheckPermissionMethod = method
-                                }
-                            }
-                        }
-                    }
-                }
-            } catch (e: Throwable) {
-                LOGGER.d("Failed to resolve reflective IPackageManager methods", e)
+    internal fun invalidatePackageManager(expected: Any? = null) {
+        if (expected == null || sPackageManager === expected) {
+            sPackageManager = null
+        }
+    }
+
+    @Synchronized
+    internal fun invalidatePermissionManager(expected: Any? = null) {
+        if (expected == null || sPermissionManager === expected) {
+            sPermissionManager = null
+        }
+    }
+
+    private fun invalidateCachedProxy(target: Any?) {
+        if (target == null) return
+        invalidatePackageManager(target)
+        invalidatePermissionManager(target)
+    }
+
+    @Volatile
+    internal var pingBinderProvider: () -> Boolean = { Shizuku.pingBinder() }
+
+    private inline fun <T> withDeadProxyRetry(block: () -> T): T {
+        return try {
+            block()
+        } catch (t: Throwable) {
+            if (isDeadObject(t) && pingBinderProvider()) {
+                block()
+            } else {
+                throw t
             }
+        }
+    }
+
+    @Synchronized
+    internal fun getPackageManager(): Any? {
+        sPackageManager?.let { cached ->
+            if (isProxyAlive(cached)) {
+                return cached
+            }
+            sPackageManager = null
+        }
+        try {
+            val packageManagerStub = Class.forName("android.content.pm.IPackageManager\$Stub")
+            val rawBinder = ServiceManager.getService("package") ?: return null
+            val pmBinder = ShizukuBinderWrapper(rawBinder)
+            val resolved = packageManagerStub.getDeclaredMethod("asInterface", IBinder::class.java).invoke(null, pmBinder)
+            sPackageManager = resolved
+            resolved?.let { pm ->
+                if (sPackageManagerClass != pm.javaClass) {
+                    resolvePackageManagerMethods(pm.javaClass)
+                    sPackageManagerClass = pm.javaClass
+                }
+            }
+        } catch (e: Throwable) {
+            LOGGER.d("Failed to resolve reflective IPackageManager methods", e)
         }
         return sPackageManager
     }
 
-    @Synchronized
-    private fun getPermissionManager(): Any? {
-        if (sPermissionManager == null) {
-            try {
-                val permManagerStub = Class.forName("android.permission.IPermissionManager\$Stub")
-                val rawBinder = ServiceManager.getService("permissionmgr") ?: return null
-                val permBinder = ShizukuBinderWrapper(rawBinder)
-                sPermissionManager = permManagerStub.getDeclaredMethod("asInterface", IBinder::class.java).invoke(null, permBinder)
-                sPermissionManager?.let { pm ->
-                    val string = String::class.java
-                    val int = Int::class.javaPrimitiveType!!
-                    fun signature(vararg types: Class<*>): Array<out Class<*>> = types
-                    for (method in pm.javaClass.methods) {
-                        when (method.name) {
-                            "grantRuntimePermission" -> when {
-                                method.parameterTypes.contentEquals(signature(string, string, string, int)) ->
-                                    grantRuntimePermissionMethod = method
-                                grantRuntimePermissionMethod == null &&
-                                    method.parameterTypes.contentEquals(signature(string, string, int, int)) ->
-                                    grantRuntimePermissionMethod = method
-                            }
-                            "revokeRuntimePermission" -> when {
-                                method.parameterTypes.contentEquals(signature(string, string, string, int, string)) ->
-                                    revokeRuntimePermissionMethod = method
-                                revokeRuntimePermissionMethod == null &&
-                                    method.parameterTypes.contentEquals(signature(string, string, int, int, string)) ->
-                                    revokeRuntimePermissionMethod = method
-                            }
-                            "checkPermission" -> when {
-                                method.parameterTypes.contentEquals(signature(string, string, string, int)) ->
-                                    checkPermissionMethod = method
-                                checkPermissionMethod == null &&
-                                    method.parameterTypes.contentEquals(signature(string, string, int)) ->
-                                    checkPermissionMethod = method
-                            }
-                        }
+    private fun resolvePackageManagerMethods(pmClass: Class<*>) {
+        getInstalledPackagesMethod = null
+        getPackageInfoMethod = null
+        getApplicationInfoMethod = null
+        pmCheckPermissionMethod = null
+
+        val string = String::class.java
+        val long = Long::class.javaPrimitiveType!!
+        val int = Int::class.javaPrimitiveType!!
+        fun signature(vararg types: Class<*>): Array<out Class<*>> = types
+        for (method in pmClass.methods) {
+            when (method.name) {
+                "getInstalledPackages" -> when {
+                    method.parameterTypes.contentEquals(signature(long, int)) ->
+                        getInstalledPackagesMethod = method
+                    getInstalledPackagesMethod == null &&
+                        method.parameterTypes.contentEquals(signature(int, int)) ->
+                        getInstalledPackagesMethod = method
+                }
+                "getPackageInfo" -> when {
+                    method.parameterTypes.contentEquals(signature(string, long, int)) ->
+                        getPackageInfoMethod = method
+                    getPackageInfoMethod == null &&
+                        method.parameterTypes.contentEquals(signature(string, int, int)) ->
+                        getPackageInfoMethod = method
+                }
+                "getApplicationInfo" -> when {
+                    method.parameterTypes.contentEquals(signature(string, long, int)) ->
+                        getApplicationInfoMethod = method
+                    getApplicationInfoMethod == null &&
+                        method.parameterTypes.contentEquals(signature(string, int, int)) ->
+                        getApplicationInfoMethod = method
+                }
+                "checkPermission" -> {
+                    if (method.parameterTypes.contentEquals(signature(string, string, int))) {
+                        pmCheckPermissionMethod = method
                     }
                 }
-            } catch (e: Throwable) {
-                LOGGER.d("Failed to resolve reflective IPermissionManager methods", e)
             }
         }
+    }
+
+    @Synchronized
+    internal fun getPermissionManager(): Any? {
+        sPermissionManager?.let { cached ->
+            if (isProxyAlive(cached)) {
+                return cached
+            }
+            sPermissionManager = null
+        }
+        try {
+            val permManagerStub = Class.forName("android.permission.IPermissionManager\$Stub")
+            val rawBinder = ServiceManager.getService("permissionmgr") ?: return null
+            val permBinder = ShizukuBinderWrapper(rawBinder)
+            val resolved = permManagerStub.getDeclaredMethod("asInterface", IBinder::class.java).invoke(null, permBinder)
+            sPermissionManager = resolved
+            resolved?.let { pm ->
+                if (sPermissionManagerClass != pm.javaClass) {
+                    resolvePermissionManagerMethods(pm.javaClass)
+                    sPermissionManagerClass = pm.javaClass
+                }
+            }
+        } catch (e: Throwable) {
+            LOGGER.d("Failed to resolve reflective IPermissionManager methods", e)
+        }
         return sPermissionManager
+    }
+
+    private fun resolvePermissionManagerMethods(pmClass: Class<*>) {
+        grantRuntimePermissionMethod = null
+        revokeRuntimePermissionMethod = null
+        checkPermissionMethod = null
+
+        val string = String::class.java
+        val int = Int::class.javaPrimitiveType!!
+        fun signature(vararg types: Class<*>): Array<out Class<*>> = types
+        for (method in pmClass.methods) {
+            when (method.name) {
+                "grantRuntimePermission" -> when {
+                    method.parameterTypes.contentEquals(signature(string, string, string, int)) ->
+                        grantRuntimePermissionMethod = method
+                    grantRuntimePermissionMethod == null &&
+                        method.parameterTypes.contentEquals(signature(string, string, int, int)) ->
+                        grantRuntimePermissionMethod = method
+                }
+                "revokeRuntimePermission" -> when {
+                    method.parameterTypes.contentEquals(signature(string, string, string, int, string)) ->
+                        revokeRuntimePermissionMethod = method
+                    revokeRuntimePermissionMethod == null &&
+                        method.parameterTypes.contentEquals(signature(string, string, int, int, string)) ->
+                        revokeRuntimePermissionMethod = method
+                }
+                "checkPermission" -> when {
+                    method.parameterTypes.contentEquals(signature(string, string, string, int)) ->
+                        checkPermissionMethod = method
+                    checkPermissionMethod == null &&
+                        method.parameterTypes.contentEquals(signature(string, string, int)) ->
+                        checkPermissionMethod = method
+                }
+            }
+        }
     }
 
     internal fun invokeCompat(method: Method?, target: Any?, vararg args: Any?): Any? {
@@ -183,6 +271,9 @@ object ShizukuSystemApis {
             method.invoke(target, *finalArgs)
         } catch (e: InvocationTargetException) {
             val cause = e.targetException ?: e
+            if (isDeadObject(cause)) {
+                invalidateCachedProxy(target)
+            }
             if (cause is SecurityException) throw cause
             if (cause is RemoteException) throw RuntimeException(cause.message, cause)
             if (cause is RuntimeException) throw cause
@@ -202,36 +293,74 @@ object ShizukuSystemApis {
 
     private val users = arrayListOf<UserInfoCompat>()
 
-    private fun getUsers(): List<UserInfoCompat> {
-        return if (!Shizuku.pingBinder()) {
-            arrayListOf(UserInfoCompat(UserHandleCompat.myUserId(), "Owner"))
-        } else try {
-            val list = UserManagerApis.getUsers(true, true, true)
-            val users: MutableList<UserInfoCompat> = ArrayList<UserInfoCompat>()
-            for (ui in list) {
-                users.add(UserInfoCompat(ui.id, ui.name))
+    private fun fallbackUsers(): List<UserInfoCompat> =
+        listOf(UserInfoCompat(UserHandleCompat.myUserId(), "Owner"))
+
+    private fun fetchUsersOrNull(): List<UserInfoCompat>? {
+        if (!pingBinderProvider()) {
+            return null
+        }
+        return try {
+            val list = UsersCompat.getUsers(true, true, true)
+            if (list.isEmpty()) {
+                null
+            } else {
+                list.map { ui ->
+                    val label = ui.name?.takeIf { it.isNotBlank() } ?: "User ${ui.id}"
+                    UserInfoCompat(ui.id, label)
+                }
             }
-            return users
         } catch (tr: Throwable) {
-            arrayListOf(UserInfoCompat(UserHandleCompat.myUserId(), "Owner"))
+            LOGGER.w(tr, "Failed to query users")
+            null
         }
     }
 
     fun getUsers(useCache: Boolean = true): List<UserInfoCompat> {
-        synchronized(users) {
-            if (!useCache || users.isEmpty()) {
-                users.clear()
-                users.addAll(getUsers())
+        if (useCache) {
+            synchronized(users) {
+                if (users.isNotEmpty()) {
+                    return users.toList()
+                }
             }
-            return users
+        }
+        val fetched = fetchUsersOrNull()
+        synchronized(users) {
+            if (fetched != null) {
+                users.clear()
+                users.addAll(fetched)
+                return users.toList()
+            }
+            if (useCache && users.isNotEmpty()) {
+                return users.toList()
+            }
+            return fallbackUsers()
         }
     }
 
+    internal fun clearUsersCacheForTest() {
+        synchronized(users) {
+            users.clear()
+        }
+    }
+
+    @Synchronized
+    internal fun setCachedProxiesForTest(packageManager: Any? = null, permissionManager: Any? = null) {
+        sPackageManager = packageManager
+        sPackageManagerClass = null
+        sPermissionManager = permissionManager
+        sPermissionManagerClass = null
+    }
+
+    @Synchronized
+    internal fun getCachedPackageManagerForTest(): Any? = sPackageManager
+
+    @Synchronized
+    internal fun getCachedPermissionManagerForTest(): Any? = sPermissionManager
+
     fun getUserInfo(userId: Int): UserInfoCompat {
-        return getUsers(useCache = true).firstOrNull { it.id == userId } ?: UserInfoCompat(
-            UserHandleCompat.myUserId(),
-            "Unknown"
-        )
+        return getUsers(useCache = true).firstOrNull { it.id == userId }
+            ?: UserInfoCompat(userId, "Unknown")
     }
 
     fun getInstalledPackages(flags: Long, userId: Int): List<PackageInfo> {
@@ -253,8 +382,10 @@ object ShizukuSystemApis {
             PackageManagerApis.getPackageInfo(packageName, flags, userId)
         } catch (e: Throwable) {
             try {
-                val pm = getPackageManager()
-                invokeCompat(getPackageInfoMethod, pm, packageName, flags, userId) as? PackageInfo
+                withDeadProxyRetry {
+                    val pm = getPackageManager()
+                    invokeCompat(getPackageInfoMethod, pm, packageName, flags, userId) as? PackageInfo
+                }
             } catch (_: Throwable) {
                 null
             }
@@ -267,8 +398,10 @@ object ShizukuSystemApis {
             PackageManagerApis.getApplicationInfo(packageName, flags, userId)
         } catch (e: Throwable) {
             try {
-                val pm = getPackageManager()
-                invokeCompat(getApplicationInfoMethod, pm, packageName, flags, userId) as? ApplicationInfo
+                withDeadProxyRetry {
+                    val pm = getPackageManager()
+                    invokeCompat(getApplicationInfoMethod, pm, packageName, flags, userId) as? ApplicationInfo
+                }
             } catch (_: Throwable) {
                 null
             }
@@ -289,19 +422,23 @@ object ShizukuSystemApis {
         }
 
         try {
-            val permMgr = getPermissionManager()
-            val method = checkPermissionMethod
-            if (permMgr != null && method != null) {
-                val paramTypes = method.parameterTypes
-                val res = if (paramTypes.size >= 4) {
-                    // IPermissionManager.checkPermission(String packageName, String permissionName, String/int deviceId, int userId)
-                    invokeCompat(method, permMgr, pkgName, permName, userId)
+            val res = withDeadProxyRetry {
+                val permMgr = getPermissionManager()
+                val method = checkPermissionMethod
+                if (permMgr != null && method != null) {
+                    val paramTypes = method.parameterTypes
+                    if (paramTypes.size >= 4) {
+                        // IPermissionManager.checkPermission(String packageName, String permissionName, String/int deviceId, int userId)
+                        invokeCompat(method, permMgr, pkgName, permName, userId)
+                    } else {
+                        // Legacy 3-arg checkPermission(String permName, String pkgName, int userId)
+                        invokeCompat(method, permMgr, permName, pkgName, userId)
+                    }
                 } else {
-                    // Legacy 3-arg checkPermission(String permName, String pkgName, int userId)
-                    invokeCompat(method, permMgr, permName, pkgName, userId)
+                    null
                 }
-                if (res is Int) return res
             }
+            if (res is Int) return res
         } catch (e: SecurityException) {
             throw e
         } catch (e: Throwable) {
@@ -309,12 +446,16 @@ object ShizukuSystemApis {
         }
 
         try {
-            val pkgMgr = getPackageManager()
-            val method = pmCheckPermissionMethod
-            if (pkgMgr != null && method != null) {
-                val res = invokeCompat(method, pkgMgr, permName, pkgName, userId)
-                if (res is Int) return res
+            val res = withDeadProxyRetry {
+                val pkgMgr = getPackageManager()
+                val method = pmCheckPermissionMethod
+                if (pkgMgr != null && method != null) {
+                    invokeCompat(method, pkgMgr, permName, pkgName, userId)
+                } else {
+                    null
+                }
             }
+            if (res is Int) return res
         } catch (e: SecurityException) {
             throw e
         } catch (e: Throwable) {
@@ -340,9 +481,11 @@ object ShizukuSystemApis {
             LOGGER.d("PermissionManagerApis.grantRuntimePermission failed, falling back to reflection", e)
         }
 
-        val pm = getPermissionManager() ?: return
-        val method = grantRuntimePermissionMethod ?: return
-        invokeCompat(method, pm, packageName, permissionName, userId)
+        withDeadProxyRetry {
+            val pm = getPermissionManager() ?: return@withDeadProxyRetry
+            val method = grantRuntimePermissionMethod ?: return@withDeadProxyRetry
+            invokeCompat(method, pm, packageName, permissionName, userId)
+        }
     }
 
     fun revokeRuntimePermission(packageName: String, permissionName: String, userId: Int) {
@@ -361,30 +504,35 @@ object ShizukuSystemApis {
             LOGGER.d("PermissionManagerApis.revokeRuntimePermission failed, falling back to reflection", e)
         }
 
-        val pm = getPermissionManager() ?: return
-        val method = revokeRuntimePermissionMethod ?: return
-        val paramTypes = method.parameterTypes
-        try {
-            when {
-                paramTypes.size == 5 && paramTypes[2] == String::class.java && paramTypes[4] == String::class.java -> {
-                    method.invoke(pm, packageName, permissionName, PERSISTENT_DEVICE_ID, userId, REVOKE_REASON)
+        withDeadProxyRetry {
+            val pm = getPermissionManager() ?: return@withDeadProxyRetry
+            val method = revokeRuntimePermissionMethod ?: return@withDeadProxyRetry
+            val paramTypes = method.parameterTypes
+            try {
+                when {
+                    paramTypes.size == 5 && paramTypes[2] == String::class.java && paramTypes[4] == String::class.java -> {
+                        method.invoke(pm, packageName, permissionName, PERSISTENT_DEVICE_ID, userId, REVOKE_REASON)
+                    }
+                    paramTypes.size == 5 && paramTypes[2] == Int::class.javaPrimitiveType && paramTypes[4] == String::class.java -> {
+                        method.invoke(pm, packageName, permissionName, DEVICE_ID_DEFAULT, userId, REVOKE_REASON)
+                    }
+                    paramTypes.size == 4 && paramTypes[2] == Int::class.javaPrimitiveType && paramTypes[3] == String::class.java -> {
+                        method.invoke(pm, packageName, permissionName, userId, REVOKE_REASON)
+                    }
+                    else -> {
+                        invokeCompat(method, pm, packageName, permissionName, userId)
+                    }
                 }
-                paramTypes.size == 5 && paramTypes[2] == Int::class.javaPrimitiveType && paramTypes[4] == String::class.java -> {
-                    method.invoke(pm, packageName, permissionName, DEVICE_ID_DEFAULT, userId, REVOKE_REASON)
+            } catch (e: InvocationTargetException) {
+                val cause = e.targetException ?: e
+                if (isDeadObject(cause)) {
+                    invalidateCachedProxy(pm)
                 }
-                paramTypes.size == 4 && paramTypes[2] == Int::class.javaPrimitiveType && paramTypes[3] == String::class.java -> {
-                    method.invoke(pm, packageName, permissionName, userId, REVOKE_REASON)
-                }
-                else -> {
-                    invokeCompat(method, pm, packageName, permissionName, userId)
-                }
+                if (cause is SecurityException) throw cause
+                if (cause is RemoteException) throw RuntimeException(cause.message, cause)
+                if (cause is RuntimeException) throw cause
+                throw RuntimeException(cause.message, cause)
             }
-        } catch (e: InvocationTargetException) {
-            val cause = e.targetException ?: e
-            if (cause is SecurityException) throw cause
-            if (cause is RemoteException) throw RuntimeException(cause.message, cause)
-            if (cause is RuntimeException) throw cause
-            throw RuntimeException(cause.message, cause)
         }
     }
 }

@@ -284,6 +284,9 @@ internal class PermissionGrantCoordinator(
      * grant, pushes the updated state to live clients, and tears down running UserServices for that UID.
      */
     internal fun reconcileRuntimePermissionRevocations() {
+        if (!Android17Compat.isPermissionOwnedAsDangerous(ServerConstants.PERMISSION, ManagerIdentity.packageName)) {
+            return
+        }
         for (uid in configManager.allowedUids()) {
             val packages = configManager.packagesForUid(uid)
             if (packages.isEmpty()) continue
@@ -358,6 +361,9 @@ internal class PermissionGrantCoordinator(
         internal const val PROMPT_ANSWER_WINDOW_MS = 5 * 60 * 1000L
 
         private fun defaultSyncRuntimePermissionsForUid(uid: Int, allowed: Boolean) {
+            if (!Android17Compat.isPermissionOwnedAsDangerous(ServerConstants.PERMISSION, ManagerIdentity.packageName)) {
+                return
+            }
             val userId = UserHandleCompat.getUserId(uid)
             for (packageName in PackageManagerApis.getPackagesForUidNoThrow(uid)) {
                 val pi = Android17Compat.getPackageInfo(

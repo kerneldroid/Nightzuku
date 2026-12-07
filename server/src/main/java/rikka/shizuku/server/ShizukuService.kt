@@ -447,7 +447,10 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
             return effectiveFlags and mask
         }
 
-        if (allowRuntimePermission && (mask and ConfigManager.MASK_PERMISSION) != 0) {
+        if (allowRuntimePermission &&
+            (mask and ConfigManager.MASK_PERMISSION) != 0 &&
+            Android17Compat.isPermissionOwnedAsDangerous(ServerConstants.PERMISSION, ManagerIdentity.packageName)
+        ) {
             val userId = UserHandleCompat.getUserId(uid)
             for (packageName in PackageManagerApis.getPackagesForUidNoThrow(uid)) {
                 val pi = Android17Compat.getPackageInfo(
