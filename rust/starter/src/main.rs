@@ -467,19 +467,108 @@ fn switch_cgroup() -> c_int {
     -1
 }
 
-fn read_user_command(operation: &str) -> Option<String> {
+const USER_FLAG_ADMIN: u32 = 0x0000_0002;
+const USER_FLAG_GUEST: u32 = 0x0000_0004;
+const USER_FLAG_RESTRICTED: u32 = 0x0000_0008;
+const USER_FLAG_MANAGED_PROFILE: u32 = 0x0000_0020;
+const USER_FLAG_DISABLED: u32 = 0x0000_0040;
+const USER_FLAG_EPHEMERAL: u32 = 0x0000_0100;
+const USER_FLAG_DEMO: u32 = 0x0000_0200;
+const USER_FLAG_FULL: u32 = 0x0000_0400;
+const USER_FLAG_PROFILE: u32 = 0x0000_1000;
+const USER_FLAG_MAIN: u32 = 0x0000_4000;
+const REQUIRED_FALLBACK_ADMIN_FLAGS: u32 = USER_FLAG_FULL | USER_FLAG_ADMIN;
+const DISALLOWED_FALLBACK_ADMIN_FLAGS: u32 = USER_FLAG_PROFILE
+    | USER_FLAG_MANAGED_PROFILE
+    | USER_FLAG_GUEST
+    | USER_FLAG_RESTRICTED
+    | USER_FLAG_DISABLED
+    | USER_FLAG_EPHEMERAL
+    | USER_FLAG_DEMO;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MainUserLookup {
+    User(i32),
+    None,
+    Invalid,
+}
+
+fn run_user_command(operation: &str) -> Option<(bool, String, String)> {
     let output = Command::new("/system/bin/cmd")
         .args(["user", operation])
         .output()
         .ok()?;
-    if !output.status.success() {
+    let stdout = String::from_utf8(output.stdout).ok()?;
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    Some((output.status.success(), stdout, stderr))
+}
+
+fn read_user_command(operation: &str) -> Option<String> {
+    let (success, stdout, _) = run_user_command(operation)?;
+    if !success {
         return None;
     }
-    String::from_utf8(output.stdout).ok()
+    Some(stdout)
 }
 
 fn parse_main_user(output: &str) -> Option<i32> {
     output.trim().parse::<i32>().ok().filter(|user| *user > 0)
+}
+
+fn classify_main_user_output(success: bool, stdout: &str, stderr: &str) -> MainUserLookup {
+    let trimmed = stdout.trim();
+    match (success, parse_main_user(trimmed)) {
+        (true, Some(user)) => MainUserLookup::User(user),
+        (_, _)
+            if trimmed == "None"
+                || trimmed == "-10000"
+                || (!success
+                    && (trimmed.contains("Unknown command")
+                        || stderr.contains("Unknown command"))) =>
+        {
+            MainUserLookup::None
+        }
+        _ => MainUserLookup::Invalid,
+    }
+}
+
+fn parse_user_list(output: &str) -> Vec<(i32, u32)> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let (_, rest) = line.split_once("UserInfo{")?;
+            let (info, _) = rest.split_once('}')?;
+            let (id_str, after_id) = info.split_once(':')?;
+            let (_, flags_str) = after_id.rsplit_once(':')?;
+            let id = id_str.trim().parse::<i32>().ok()?;
+            let flags = u32::from_str_radix(flags_str.trim(), 16).ok()?;
+            Some((id, flags))
+        })
+        .collect()
+}
+
+fn select_headless_fallback_user(users: &[(i32, u32)]) -> Option<i32> {
+    if let Some((id, _)) = users
+        .iter()
+        .copied()
+        .filter(|&(id, flags)| {
+            id > 0 && (flags & USER_FLAG_MAIN) != 0 && (flags & USER_FLAG_DISABLED) == 0
+        })
+        .min_by_key(|&(id, _)| id)
+    {
+        return Some(id);
+    }
+
+    users
+        .iter()
+        .copied()
+        .filter(|&(id, flags)| {
+            id > 0
+                && (flags & REQUIRED_FALLBACK_ADMIN_FLAGS) == REQUIRED_FALLBACK_ADMIN_FLAGS
+                && (flags & DISALLOWED_FALLBACK_ADMIN_FLAGS) == 0
+        })
+        .min_by_key(|&(id, _)| id)
+        .map(|(id, _)| id)
 }
 
 fn resolve_manager_user() -> Option<i32> {
@@ -489,7 +578,14 @@ fn resolve_manager_user() -> Option<i32> {
         && read_user_command("is-headless-system-user-mode")
             .is_some_and(|output| output.trim() == "true")
     {
-        return read_user_command("get-main-user").and_then(|output| parse_main_user(&output));
+        let (success, stdout, stderr) = run_user_command("get-main-user")?;
+        return match classify_main_user_output(success, &stdout, &stderr) {
+            MainUserLookup::User(user) => Some(user),
+            MainUserLookup::None => read_user_command("list")
+                .map(|output| parse_user_list(&output))
+                .and_then(|users| select_headless_fallback_user(&users)),
+            MainUserLookup::Invalid => None,
+        };
     }
     Some(0)
 }
@@ -657,6 +753,73 @@ mod tests {
         for invalid in ["0", "-10000", "None", "user 14", "14\n15"] {
             assert_eq!(parse_main_user(invalid), None);
         }
+    }
+
+    #[test]
+    fn classify_main_user_distinguishes_absent_from_invalid() {
+        assert_eq!(
+            classify_main_user_output(true, "14\n", ""),
+            MainUserLookup::User(14)
+        );
+        assert_eq!(
+            classify_main_user_output(false, "None\n", ""),
+            MainUserLookup::None
+        );
+        assert_eq!(
+            classify_main_user_output(true, "-10000\n", ""),
+            MainUserLookup::None
+        );
+        assert_eq!(
+            classify_main_user_output(false, "", "Unknown command: get-main-user\n"),
+            MainUserLookup::None
+        );
+        assert_eq!(
+            classify_main_user_output(true, "0\n", ""),
+            MainUserLookup::Invalid
+        );
+        assert_eq!(
+            classify_main_user_output(false, "", "SecurityException\n"),
+            MainUserLookup::Invalid
+        );
+    }
+
+    #[test]
+    fn headless_fallback_selects_full_admin_when_main_user_is_unset() {
+        let googlebook_users = "\
+Users:
+\tUserInfo{0:System User:811} running
+\tUserInfo{10:Owner:c13} running
+\tUserInfo{11:Work profile:1030} running
+";
+        let parsed = parse_user_list(googlebook_users);
+        assert_eq!(parsed, vec![(0, 0x811), (10, 0xc13), (11, 0x1030)]);
+        assert_eq!(select_headless_fallback_user(&parsed), Some(10));
+
+        // Display names containing colons still parse flags accurately.
+        let colon_name = "\tUserInfo{12:Owner: Desk:412} running\n";
+        assert_eq!(parse_user_list(colon_name), vec![(12, 0x412)]);
+        assert_eq!(select_headless_fallback_user(&[(12, 0x412)]), Some(12));
+
+        // Multiple full admins deterministically pick lowest ID; FLAG_MAIN wins if present.
+        assert_eq!(
+            select_headless_fallback_user(&[(0, 0x811), (12, 0x412), (10, 0x412)]),
+            Some(10)
+        );
+        assert_eq!(
+            select_headless_fallback_user(&[(0, 0x811), (10, 0x412), (14, 0x4412)]),
+            Some(14)
+        );
+
+        // Non-admin, profile, guest, restricted, disabled, and ephemeral users fail closed.
+        let ineligible = [
+            (0, 0x813),  // headless system
+            (11, 0x1030), // managed profile
+            (12, 0x410), // non-admin full secondary
+            (13, 0x514), // ephemeral guest
+            (14, 0x452), // disabled admin
+            (15, 0x1402), // profile bit set
+        ];
+        assert_eq!(select_headless_fallback_user(&ineligible), None);
     }
 
     #[test]
