@@ -48,6 +48,8 @@ import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 import androidx.tv.material3.Text as TvText
 import androidx.tv.material3.Surface as TvSurface
 import androidx.tv.material3.ClickableSurfaceDefaults as TvClickableSurfaceDefaults
+import androidx.wear.compose.material3.AlertDialog as WearAlertDialog
+import androidx.wear.compose.material3.AlertDialogDefaults as WearAlertDialogDefaults
 import androidx.wear.compose.material3.Button as WearButton
 import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
@@ -61,10 +63,13 @@ import androidx.wear.compose.material3.lazy.transformedHeight
 import androidx.wear.compose.material3.Text as WearText
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ui.compose.SettingsItem
+import moe.shizuku.manager.ui.compose.ShizukuExpressiveTheme
 import moe.shizuku.manager.ui.compose.ShizukuIcon
 import moe.shizuku.manager.ui.compose.TvActionButton
 import moe.shizuku.manager.ui.compose.TvDialog
 import moe.shizuku.manager.ui.compose.TvSecondaryButton
+import moe.shizuku.manager.ui.compose.TvShizukuTheme
+import moe.shizuku.manager.ui.compose.WearShizukuTheme
 import moe.shizuku.manager.ui.compose.tvFocusBorder
 import moe.shizuku.manager.ui.compose.tvFocusScale
 
@@ -74,6 +79,86 @@ internal data class ChoiceOption(
     @param:androidx.annotation.DrawableRes val icon: Int? = null,
     val enabled: Boolean = true
 )
+
+@Composable
+internal fun PlatformConfirmDialog(
+    isWatch: Boolean,
+    isTv: Boolean,
+    title: String,
+    message: String,
+    confirmLabel: String,
+    confirmEnabled: Boolean = true,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    if (isWatch) {
+        WearShizukuTheme {
+            WearAlertDialog(
+                visible = true,
+                onDismissRequest = onDismiss,
+                title = { WearText(title) },
+                text = { WearText(message) },
+                confirmButton = {
+                    WearAlertDialogDefaults.ConfirmButton(
+                        onClick = { if (confirmEnabled) onConfirm() }
+                    )
+                },
+                dismissButton = {
+                    WearAlertDialogDefaults.DismissButton(onClick = onDismiss)
+                }
+            )
+        }
+    } else if (isTv) {
+        TvShizukuTheme(wrapSurface = false) {
+            val cancelFocusRequester = remember { FocusRequester() }
+            TvDialog(
+                onDismissRequest = onDismiss,
+                title = { TvText(title) },
+                initialFocusRequester = cancelFocusRequester,
+                text = { TvText(message) },
+                confirmButton = {
+                    TvActionButton(
+                        onClick = onConfirm,
+                        enabled = confirmEnabled
+                    ) {
+                        TvText(confirmLabel)
+                    }
+                },
+                dismissButton = {
+                    TvSecondaryButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.focusRequester(cancelFocusRequester)
+                    ) {
+                        TvText(stringResource(android.R.string.cancel))
+                    }
+                }
+            )
+        }
+    } else {
+        ShizukuExpressiveTheme {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text(title) },
+                text = { Text(message) },
+                confirmButton = {
+                    TextButton(
+                        enabled = confirmEnabled,
+                        onClick = onConfirm
+                    ) {
+                        Text(confirmLabel)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(android.R.string.cancel))
+                    }
+                },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = MaterialTheme.shapes.extraLarge
+            )
+        }
+    }
+}
 
 @Composable
 internal fun WearChoiceDialog(

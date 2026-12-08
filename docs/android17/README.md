@@ -487,7 +487,11 @@ The per-build image analysis can establish framework/provider code and permissio
   - **Hybrid Device Owner bridge** (`DeviceOwnerBridge` +
     `NightzukuDeviceAdminReceiver`): optional opt-in offline layer surviving cold
     reboots without Wi-Fi or ADB for package management, runtime permissions, and
-    `Settings.Global.ADB_ENABLED` persistence.
+    `Settings.Global.ADB_ENABLED` persistence. The receiver is hidden when
+    inactive and disabled at runtime by default unless opted in under
+    **Settings → Security**, where active Device Owner / Profile Owner / Device
+    Admin status can also be revoked or transferred (API 28+) without requiring
+    the server to be running.
   - See [loopback restriction memo](../adb-loopback-restriction-memo.md)
     for forward-looking tracking of the potential `adbd` localhost (`127.0.0.1`)
     restriction in future QPR releases.

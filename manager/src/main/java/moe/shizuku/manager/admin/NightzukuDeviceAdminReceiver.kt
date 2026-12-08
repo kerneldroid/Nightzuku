@@ -19,11 +19,18 @@ class NightzukuDeviceAdminReceiver : DeviceAdminReceiver() {
     override fun onEnabled(context: Context, intent: Intent) {
         super.onEnabled(context, intent)
         Log.i(AppConstants.TAG, "NightzukuDeviceAdminReceiver enabled")
+        DeviceOwnerBridge.refreshStatus(context)
+    }
+
+    override fun onDisableRequested(context: Context, intent: Intent): CharSequence? {
+        Log.i(AppConstants.TAG, "NightzukuDeviceAdminReceiver disable requested")
+        return null
     }
 
     override fun onDisabled(context: Context, intent: Intent) {
         super.onDisabled(context, intent)
         Log.i(AppConstants.TAG, "NightzukuDeviceAdminReceiver disabled")
+        DeviceOwnerBridge.onAdminDisabled(context)
     }
 
     companion object {

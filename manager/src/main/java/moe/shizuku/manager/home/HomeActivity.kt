@@ -27,6 +27,7 @@ import androidx.core.content.ContextCompat
 import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.admin.DeviceOwnerBridge
 import moe.shizuku.manager.app.AppActivity
 import moe.shizuku.manager.management.ApplicationManagementActivity
 import moe.shizuku.manager.management.appsViewModel
@@ -78,11 +79,13 @@ abstract class HomeActivity : AppActivity() {
         super.onCreate(savedInstanceState)
 
         SmartLogManager.syncAll(this)
+        DeviceOwnerBridge.refreshStatus(this)
 
         setContent {
             val serviceResource by homeModel.serviceStatus.observeAsState()
             val grantedResource by appsModel.grantedCount.observeAsState()
             val smartLogState by SmartLogManager.uiState.collectAsState()
+            val adminStatus by DeviceOwnerBridge.status.collectAsState()
             val localNetworkPermissionState = remember(permissionRefreshTick.intValue) {
                 buildLocalNetworkPermissionState()
             }
@@ -120,13 +123,21 @@ abstract class HomeActivity : AppActivity() {
                         serviceResource = serviceResource,
                         grantedResource = grantedResource,
                         localNetworkPermissionState = localNetworkPermissionState,
+                        adminStatus = adminStatus,
                         isPrimaryUser = EnvironmentUtils.canStartServer(this@HomeActivity),
                         isRooted = EnvironmentUtils.isRooted(),
                         onRefresh = {
                             checkServerStatus()
                             appsModel.load()
+                            DeviceOwnerBridge.refreshStatus(this@HomeActivity)
                         },
                         onSettings = { startActivity(Intent(this@HomeActivity, SettingsActivity::class.java)) },
+                        onOpenSecuritySettings = {
+                            startActivity(
+                                Intent(this@HomeActivity, SettingsActivity::class.java)
+                                    .putExtra(SettingsActivity.EXTRA_CATEGORY, "SECURITY")
+                            )
+                        },
                         onAbout = { showAboutDialog = true },
                         onStop = { showStopDialog = true },
                         onManageApps = { startActivity(Intent(this@HomeActivity, ApplicationManagementActivity::class.java)) },
@@ -335,6 +346,7 @@ abstract class HomeActivity : AppActivity() {
         // made there must be visible without a manual pull-to-refresh.
         appsModel.load()
         SmartLogManager.syncAll(this)
+        DeviceOwnerBridge.refreshStatus(this)
         permissionRefreshTick.intValue++
     }
 

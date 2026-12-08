@@ -194,7 +194,11 @@
 
         <receiver
             android:name=".admin.NightzukuDeviceAdminReceiver"
+            android:description="@string/device_admin_receiver_description"
+            android:directBootAware="true"
+            android:enabled="true"
             android:exported="true"
+            android:label="@string/device_admin_receiver_label"
             android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data
                 android:name="android.app.device_admin"

@@ -66,7 +66,9 @@ import androidx.core.text.HtmlCompat
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
+import moe.shizuku.manager.admin.DeviceOwnerBridge
 import moe.shizuku.manager.model.ServiceStatus
+import moe.shizuku.manager.settings.adminRoleStatusRes
 import moe.shizuku.manager.ui.compose.SettingsItem
 import moe.shizuku.manager.ui.compose.SettingsSectionHeader
 import moe.shizuku.manager.ui.compose.ShizukuIcon
@@ -96,10 +98,12 @@ internal fun HomeScreen(
     serviceResource: Resource<ServiceStatus>?,
     grantedResource: Resource<Int>?,
     localNetworkPermissionState: LocalNetworkPermissionState,
+    adminStatus: DeviceOwnerBridge.AdminStatus = DeviceOwnerBridge.AdminStatus(),
     isPrimaryUser: Boolean,
     isRooted: Boolean,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
+    onOpenSecuritySettings: () -> Unit = onSettings,
     onAbout: () -> Unit,
     onStop: () -> Unit,
     onManageApps: () -> Unit,
@@ -176,10 +180,12 @@ internal fun HomeScreen(
             serviceResource = serviceResource,
             grantedResource = grantedResource,
             localNetworkPermissionState = localNetworkPermissionState,
+            adminStatus = adminStatus,
             isPrimaryUser = isPrimaryUser,
             isRooted = isRooted,
             onRefresh = onRefresh,
             onSettings = onSettings,
+            onOpenSecuritySettings = onOpenSecuritySettings,
             onAbout = onAbout,
             onStop = onStop,
             onManageApps = onManageApps,
@@ -203,10 +209,12 @@ internal fun HomeScreen(
     serviceResource: Resource<ServiceStatus>?,
     grantedResource: Resource<Int>?,
     localNetworkPermissionState: LocalNetworkPermissionState,
+    adminStatus: DeviceOwnerBridge.AdminStatus = DeviceOwnerBridge.AdminStatus(),
     isPrimaryUser: Boolean,
     isRooted: Boolean,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
+    onOpenSecuritySettings: () -> Unit = onSettings,
     onAbout: () -> Unit,
     onStop: () -> Unit,
     onManageApps: () -> Unit,
@@ -316,6 +324,15 @@ internal fun HomeScreen(
                     onStartWirelessAdb = onStartWirelessAdb,
                     onShowAdbCommand = onShowAdbCommand
                 )
+            }
+
+            if (adminStatus.isActive) {
+                item {
+                    DeviceAdminActiveCard(
+                        role = adminStatus.role,
+                        onOpenSecuritySettings = onOpenSecuritySettings
+                    )
+                }
             }
 
             if (adbPermission) {
@@ -698,6 +715,61 @@ internal fun AdbLimitedCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.home_adb_button_view_help))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DeviceAdminActiveCard(
+    role: DeviceOwnerBridge.AdminRole,
+    onOpenSecuritySettings: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLargeIncreased,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        tonalElevation = 0.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ShizukuIcon(
+                    icon = R.drawable.ic_warning_24,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(24.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(adminRoleStatusRes(role)),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = stringResource(R.string.home_device_admin_active_summary),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+            Button(
+                onClick = onOpenSecuritySettings,
+                shape = MaterialTheme.shapes.largeIncreased,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                )
+            ) {
+                ShizukuIcon(
+                    icon = R.drawable.ic_shield_24,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.home_device_admin_manage))
             }
         }
     }
