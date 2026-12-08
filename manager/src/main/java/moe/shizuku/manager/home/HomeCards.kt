@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -313,24 +314,46 @@ internal fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                StatusHero(
-                    serviceResource = serviceResource,
-                    status = status,
-                    isPrimaryUser = isPrimaryUser,
-                    isRooted = isRooted,
-                    canUseWirelessAdb = canUseWirelessAdb,
-                    onStop = onStop,
-                    onStartRoot = onStartRoot,
-                    onStartWirelessAdb = onStartWirelessAdb,
-                    onShowAdbCommand = onShowAdbCommand
-                )
-            }
-
-            if (adminStatus.isActive) {
-                item {
-                    DeviceAdminActiveCard(
-                        role = adminStatus.role,
-                        onOpenSecuritySettings = onOpenSecuritySettings
+                if (adminStatus.isActive) {
+                    val innerCorner = MaterialTheme.shapes.extraSmall.topStart
+                    val heroTopShape = MaterialTheme.shapes.extraExtraLarge.copy(
+                        bottomStart = innerCorner,
+                        bottomEnd = innerCorner
+                    )
+                    val adminBottomShape = MaterialTheme.shapes.extraExtraLarge.copy(
+                        topStart = innerCorner,
+                        topEnd = innerCorner
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                        StatusHero(
+                            serviceResource = serviceResource,
+                            status = status,
+                            isPrimaryUser = isPrimaryUser,
+                            isRooted = isRooted,
+                            canUseWirelessAdb = canUseWirelessAdb,
+                            shape = heroTopShape,
+                            onStop = onStop,
+                            onStartRoot = onStartRoot,
+                            onStartWirelessAdb = onStartWirelessAdb,
+                            onShowAdbCommand = onShowAdbCommand
+                        )
+                        DeviceAdminActiveCard(
+                            role = adminStatus.role,
+                            shape = adminBottomShape,
+                            onOpenSecuritySettings = onOpenSecuritySettings
+                        )
+                    }
+                } else {
+                    StatusHero(
+                        serviceResource = serviceResource,
+                        status = status,
+                        isPrimaryUser = isPrimaryUser,
+                        isRooted = isRooted,
+                        canUseWirelessAdb = canUseWirelessAdb,
+                        onStop = onStop,
+                        onStartRoot = onStartRoot,
+                        onStartWirelessAdb = onStartWirelessAdb,
+                        onShowAdbCommand = onShowAdbCommand
                     )
                 }
             }
@@ -514,6 +537,7 @@ internal fun StatusHero(
     isPrimaryUser: Boolean,
     isRooted: Boolean,
     canUseWirelessAdb: Boolean,
+    shape: Shape = MaterialTheme.shapes.extraExtraLarge,
     onStop: () -> Unit,
     onStartRoot: () -> Unit,
     onStartWirelessAdb: () -> Unit,
@@ -548,7 +572,7 @@ internal fun StatusHero(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraExtraLarge,
+        shape = shape,
         color = container,
         tonalElevation = 0.dp
     ) {
@@ -723,11 +747,12 @@ internal fun AdbLimitedCard(
 @Composable
 internal fun DeviceAdminActiveCard(
     role: DeviceOwnerBridge.AdminRole,
+    shape: Shape = MaterialTheme.shapes.extraLargeIncreased,
     onOpenSecuritySettings: () -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLargeIncreased,
+        shape = shape,
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
         tonalElevation = 0.dp

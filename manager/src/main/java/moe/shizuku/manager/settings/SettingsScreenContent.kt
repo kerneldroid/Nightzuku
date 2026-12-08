@@ -374,10 +374,6 @@ private fun StartupCategorySection(state: SettingsUiState) {
 private fun SecurityCategorySection(state: SettingsUiState) {
     LaunchedEffect(Unit) { state.refreshSecurityState() }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (state.adminStatus.isActive) {
-            DeviceAdminSection(state)
-        }
-
         if (!state.serverRunning) {
             SettingsItem(
                 index = 0,
@@ -528,9 +524,7 @@ private fun SecurityCategorySection(state: SettingsUiState) {
             }
         }
 
-        if (!state.adminStatus.isActive) {
-            DeviceAdminSection(state)
-        }
+        DeviceAdminSection(state)
     }
 }
 

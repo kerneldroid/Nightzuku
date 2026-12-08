@@ -308,34 +308,6 @@ fun TvSettingsScreen(
                     modifier = Modifier.padding(top = 12.dp)
                 )
             }
-            if (adminStatus.isActive) {
-                item {
-                    TvSettingsClickRow(
-                        title = stringResource(adminRevokeTitleRes(adminStatus.role)),
-                        summary = stringResource(adminRevokeSummaryRes(adminStatus.role)),
-                        icon = R.drawable.ic_warning_24,
-                        modifier = Modifier.focusRequester(revokeAdminFocusRequester),
-                        onClick = {
-                            lastDialogTrigger = revokeAdminFocusRequester
-                            onRevokeAdminClick()
-                        }
-                    )
-                }
-                if (canTransferOwnership) {
-                    item {
-                        TvSettingsClickRow(
-                            title = stringResource(R.string.settings_device_admin_transfer_title),
-                            summary = stringResource(R.string.settings_device_admin_transfer_summary),
-                            icon = R.drawable.ic_shield_24,
-                            modifier = Modifier.focusRequester(transferOwnershipFocusRequester),
-                            onClick = {
-                                lastDialogTrigger = transferOwnershipFocusRequester
-                                onTransferOwnershipClick()
-                            }
-                        )
-                    }
-                }
-            }
             if (serverRunning) {
                 item {
                     TvSettingsToggleRow(
@@ -383,7 +355,34 @@ fun TvSettingsScreen(
                     )
                 }
             }
-            if (!adminStatus.isActive) {
+            if (adminStatus.isActive) {
+                item {
+                    TvSettingsClickRow(
+                        title = stringResource(adminRevokeTitleRes(adminStatus.role)),
+                        summary = stringResource(adminRevokeSummaryRes(adminStatus.role)),
+                        icon = R.drawable.ic_warning_24,
+                        modifier = Modifier.focusRequester(revokeAdminFocusRequester),
+                        onClick = {
+                            lastDialogTrigger = revokeAdminFocusRequester
+                            onRevokeAdminClick()
+                        }
+                    )
+                }
+                if (canTransferOwnership) {
+                    item {
+                        TvSettingsClickRow(
+                            title = stringResource(R.string.settings_device_admin_transfer_title),
+                            summary = stringResource(R.string.settings_device_admin_transfer_summary),
+                            icon = R.drawable.ic_shield_24,
+                            modifier = Modifier.focusRequester(transferOwnershipFocusRequester),
+                            onClick = {
+                                lastDialogTrigger = transferOwnershipFocusRequester
+                                onTransferOwnershipClick()
+                            }
+                        )
+                    }
+                }
+            } else {
                 item {
                     TvSettingsToggleRow(
                         title = stringResource(R.string.settings_device_admin_receiver_title),
