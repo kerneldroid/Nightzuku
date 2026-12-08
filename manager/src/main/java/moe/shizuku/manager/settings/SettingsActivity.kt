@@ -22,7 +22,7 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.delay
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
-import moe.shizuku.manager.admin.DeviceOwnerBridge
+import moe.shizuku.manager.admin.DeviceAdminRecovery
 import moe.shizuku.manager.app.AppActivity
 import moe.shizuku.manager.control.ControlPolicyStore
 import moe.shizuku.manager.ui.compose.AnimatedScreenContent
@@ -116,9 +116,6 @@ class SettingsActivity : AppActivity() {
                                 },
                                 adminStatus = state.adminStatus,
                                 onRevokeAdminClick = { state.showRevokeAdminDialog = true },
-                                onDeviceAdminReceiverOptInChange = { enabled ->
-                                    state.updateDeviceAdminReceiverOptIn(enabled)
-                                },
                                 languageSummary = languageSummary,
                                 onLanguageClick = { state.showLanguageDialog = true },
                                 nightModeSummary = nightSummary,
@@ -227,9 +224,6 @@ class SettingsActivity : AppActivity() {
                                         canTransferOwnership = state.adminStatus.isOwner && state.transferTargets.isNotEmpty(),
                                         onRevokeAdminClick = { state.showRevokeAdminDialog = true },
                                         onTransferOwnershipClick = { state.showTransferPickerDialog = true },
-                                        onDeviceAdminReceiverOptInChange = { enabled ->
-                                            state.updateDeviceAdminReceiverOptIn(enabled)
-                                        },
                                         languageSummary = languageSummary,
                                         onLanguageClick = { state.showLanguageDialog = true },
                                         nightSummary = nightSummary,
@@ -283,7 +277,7 @@ class SettingsActivity : AppActivity() {
 
     override fun onResume() {
         super.onResume()
-        DeviceOwnerBridge.refreshStatus(this)
+        DeviceAdminRecovery.refreshStatus(this)
     }
 
     companion object {

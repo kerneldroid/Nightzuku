@@ -67,7 +67,7 @@ import androidx.core.text.HtmlCompat
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
-import moe.shizuku.manager.admin.DeviceOwnerBridge
+import moe.shizuku.manager.admin.DeviceAdminRecovery
 import moe.shizuku.manager.model.ServiceStatus
 import moe.shizuku.manager.settings.adminRoleStatusRes
 import moe.shizuku.manager.ui.compose.SettingsItem
@@ -99,7 +99,7 @@ internal fun HomeScreen(
     serviceResource: Resource<ServiceStatus>?,
     grantedResource: Resource<Int>?,
     localNetworkPermissionState: LocalNetworkPermissionState,
-    adminStatus: DeviceOwnerBridge.AdminStatus = DeviceOwnerBridge.AdminStatus(),
+    adminStatus: DeviceAdminRecovery.AdminStatus = DeviceAdminRecovery.AdminStatus(),
     isPrimaryUser: Boolean,
     isRooted: Boolean,
     onRefresh: () -> Unit,
@@ -210,7 +210,7 @@ internal fun HomeScreen(
     serviceResource: Resource<ServiceStatus>?,
     grantedResource: Resource<Int>?,
     localNetworkPermissionState: LocalNetworkPermissionState,
-    adminStatus: DeviceOwnerBridge.AdminStatus = DeviceOwnerBridge.AdminStatus(),
+    adminStatus: DeviceAdminRecovery.AdminStatus = DeviceAdminRecovery.AdminStatus(),
     isPrimaryUser: Boolean,
     isRooted: Boolean,
     onRefresh: () -> Unit,
@@ -746,7 +746,7 @@ internal fun AdbLimitedCard(
 
 @Composable
 internal fun DeviceAdminActiveCard(
-    role: DeviceOwnerBridge.AdminRole,
+    role: DeviceAdminRecovery.AdminRole,
     shape: Shape = MaterialTheme.shapes.extraLargeIncreased,
     onOpenSecuritySettings: () -> Unit
 ) {

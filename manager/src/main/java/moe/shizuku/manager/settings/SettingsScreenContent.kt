@@ -524,47 +524,35 @@ private fun SecurityCategorySection(state: SettingsUiState) {
             }
         }
 
-        DeviceAdminSection(state)
+        if (state.adminStatus.isActive) {
+            DeviceAdminSection(state)
+        }
     }
 }
 
 @Composable
 private fun DeviceAdminSection(state: SettingsUiState) {
+    val canTransfer = state.adminStatus.isOwner && state.transferTargets.isNotEmpty()
+    val itemCount = if (canTransfer) 2 else 1
     SettingsSection(stringResource(R.string.settings_security_section_device_admin)) {
-        if (state.adminStatus.isActive) {
-            val canTransfer = state.adminStatus.isOwner && state.transferTargets.isNotEmpty()
-            val itemCount = if (canTransfer) 2 else 1
+        SettingsItem(
+            index = 0,
+            count = itemCount,
+            icon = R.drawable.ic_warning_24,
+            title = stringResource(adminRevokeTitleRes(state.adminStatus.role)),
+            summary = stringResource(adminRevokeSummaryRes(state.adminStatus.role)),
+            enabled = !state.adminActionInFlight,
+            onClick = { state.showRevokeAdminDialog = true }
+        )
+        if (canTransfer) {
             SettingsItem(
-                index = 0,
+                index = 1,
                 count = itemCount,
-                icon = R.drawable.ic_warning_24,
-                title = stringResource(adminRevokeTitleRes(state.adminStatus.role)),
-                summary = stringResource(adminRevokeSummaryRes(state.adminStatus.role)),
-                enabled = !state.adminActionInFlight,
-                onClick = { state.showRevokeAdminDialog = true }
-            )
-            if (canTransfer) {
-                SettingsItem(
-                    index = 1,
-                    count = itemCount,
-                    icon = R.drawable.ic_shield_24,
-                    title = stringResource(R.string.settings_device_admin_transfer_title),
-                    summary = stringResource(R.string.settings_device_admin_transfer_summary),
-                    enabled = !state.adminActionInFlight,
-                    onClick = { state.showTransferPickerDialog = true }
-                )
-            }
-        } else {
-            SettingsSwitchItem(
-                index = 0,
-                count = 1,
                 icon = R.drawable.ic_shield_24,
-                title = stringResource(R.string.settings_device_admin_receiver_title),
-                summary = stringResource(R.string.settings_device_admin_receiver_summary),
-                checked = state.adminStatus.receiverEnabled,
-                onCheckedChange = { enabled ->
-                    state.updateDeviceAdminReceiverOptIn(enabled)
-                }
+                title = stringResource(R.string.settings_device_admin_transfer_title),
+                summary = stringResource(R.string.settings_device_admin_transfer_summary),
+                enabled = !state.adminActionInFlight,
+                onClick = { state.showTransferPickerDialog = true }
             )
         }
     }

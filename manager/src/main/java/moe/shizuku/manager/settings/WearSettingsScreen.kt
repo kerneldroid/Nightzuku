@@ -31,7 +31,7 @@ import androidx.wear.compose.material3.Text as WearText
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import moe.shizuku.manager.R
-import moe.shizuku.manager.admin.DeviceOwnerBridge
+import moe.shizuku.manager.admin.DeviceAdminRecovery
 import moe.shizuku.manager.ui.compose.WearScreenScaffold
 import moe.shizuku.manager.ui.compose.WearScreenTitle
 
@@ -51,9 +51,8 @@ fun WearSettingsScreen(
     serverRunning: Boolean,
     accessPaused: Boolean,
     onAccessPausedChange: (Boolean) -> Unit,
-    adminStatus: DeviceOwnerBridge.AdminStatus,
+    adminStatus: DeviceAdminRecovery.AdminStatus,
     onRevokeAdminClick: () -> Unit,
-    onDeviceAdminReceiverOptInChange: (Boolean) -> Unit,
     languageSummary: String,
     onLanguageClick: () -> Unit,
     nightModeSummary: String,
@@ -198,20 +197,6 @@ fun WearSettingsScreen(
                         icon = { WearIcon(Icons.Rounded.Warning, contentDescription = null) },
                         label = { WearText(revokeTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         secondaryLabel = { WearText(roleSummary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    )
-                }
-            } else {
-                item {
-                    val receiverTitle = stringResource(R.string.settings_device_admin_receiver_title)
-                    WearSwitchButton(
-                        checked = adminStatus.receiverEnabled,
-                        onCheckedChange = onDeviceAdminReceiverOptInChange,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .transformedHeight(this, transformationSpec),
-                        transformation = SurfaceTransformation(transformationSpec),
-                        label = { WearText(receiverTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        icon = { WearIcon(Icons.Rounded.Shield, contentDescription = null) }
                     )
                 }
             }

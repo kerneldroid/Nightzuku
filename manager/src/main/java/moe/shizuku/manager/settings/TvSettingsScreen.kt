@@ -64,11 +64,10 @@ fun TvSettingsScreen(
     onSecurityLegacyWireChange: (Boolean) -> Unit,
     onSecurityWorkProfileChange: (Boolean) -> Unit,
     onSecuritySecondaryUsersChange: (Boolean) -> Unit,
-    adminStatus: moe.shizuku.manager.admin.DeviceOwnerBridge.AdminStatus,
+    adminStatus: moe.shizuku.manager.admin.DeviceAdminRecovery.AdminStatus,
     canTransferOwnership: Boolean,
     onRevokeAdminClick: () -> Unit,
     onTransferOwnershipClick: () -> Unit,
-    onDeviceAdminReceiverOptInChange: (Boolean) -> Unit,
     languageSummary: String,
     onLanguageClick: () -> Unit,
     nightSummary: String,
@@ -302,11 +301,13 @@ fun TvSettingsScreen(
                 }
             }
 
-            item {
-                TvSectionHeader(
-                    text = stringResource(R.string.settings_security),
-                    modifier = Modifier.padding(top = 12.dp)
-                )
+            if (serverRunning || adminStatus.isActive) {
+                item {
+                    TvSectionHeader(
+                        text = stringResource(R.string.settings_security),
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
+                }
             }
             if (serverRunning) {
                 item {
@@ -381,16 +382,6 @@ fun TvSettingsScreen(
                             }
                         )
                     }
-                }
-            } else {
-                item {
-                    TvSettingsToggleRow(
-                        title = stringResource(R.string.settings_device_admin_receiver_title),
-                        summary = stringResource(R.string.settings_device_admin_receiver_summary),
-                        checked = adminStatus.receiverEnabled,
-                        onCheckedChange = onDeviceAdminReceiverOptInChange,
-                        icon = R.drawable.ic_shield_24
-                    )
                 }
             }
 

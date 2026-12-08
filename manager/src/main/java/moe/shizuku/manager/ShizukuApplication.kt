@@ -5,7 +5,7 @@ import android.content.Context
 import android.os.Build
 import androidx.appcompat.app.AppCompatDelegate
 import com.topjohnwu.superuser.Shell
-import moe.shizuku.manager.admin.DeviceOwnerBridge
+import moe.shizuku.manager.admin.DeviceAdminRecovery
 import moe.shizuku.manager.control.ControlPolicyStore
 import moe.shizuku.manager.ktx.logd
 import moe.shizuku.manager.nightdog.NightDogClient
@@ -40,7 +40,7 @@ class ShizukuApplication : Application() {
         LocaleDelegate.defaultLocale = ShizukuSettings.getLocale()
         AppCompatDelegate.setDefaultNightMode(ShizukuSettings.getNightMode())
         NightDogClient.init(context)
-        DeviceOwnerBridge.reconcileReceiverComponentState(context)
+        DeviceAdminRecovery.reconcileReceiverState(context)
     }
 
     override fun onCreate() {

@@ -26,7 +26,6 @@ object ShizukuSettings {
     private const val ADB_TCP_PORT = "adb_tcp_port"
     private const val ADB_DISABLE_WIFI_AFTER_START = "adb_disable_wifi_after_start"
     private const val ADB_DISABLE_USB_ON_STOP = "adb_disable_usb_on_stop"
-    private const val DEVICE_ADMIN_RECEIVER_ENABLED = "device_admin_receiver_enabled"
     const val DEFAULT_BOOT_DISCOVERY_TIMEOUT_SECONDS = 25
     const val DEFAULT_BOOT_MAX_RETRIES = 4
     const val DEFAULT_ADB_TCP_PORT = 5555
@@ -236,16 +235,6 @@ object ShizukuSettings {
     @JvmStatic
     fun setDisableUsbAdbOnStopEnabled(enabled: Boolean) {
         getPreferences().edit().putBoolean(ADB_DISABLE_USB_ON_STOP, enabled).apply()
-    }
-
-    @JvmStatic
-    fun isDeviceAdminReceiverEnabled(): Boolean {
-        return getPreferences().getBoolean(DEVICE_ADMIN_RECEIVER_ENABLED, false)
-    }
-
-    @JvmStatic
-    fun setDeviceAdminReceiverEnabled(enabled: Boolean) {
-        getPreferences().edit().putBoolean(DEVICE_ADMIN_RECEIVER_ENABLED, enabled).apply()
     }
 
     @JvmStatic

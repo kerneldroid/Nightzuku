@@ -331,8 +331,8 @@
     <string name="stub_notice_message">Nightzuku сумісний із клієнтами Shizuku API. Якщо застосунок перевіряє ідентифікатор пакета Shizuku, завантажте окремий Nightzuku Stub APK із GitHub Releases. Заглушка недоступна в Google Play і не включена в код чи APK Nightzuku через ліцензійні обмеження. Не встановлюйте її разом з офіційним застосунком Shizuku.</string>
     <string name="settings_security_status_active">Активно</string>
     <string name="settings_security_status_paused">Доступ призупинено</string>
-    <string name="device_admin_receiver_label">Nightzuku Device Owner</string>
-    <string name="device_admin_receiver_description">Опціональний офлайн-міст Device Owner. Можна відкликати будь-коли у Nightzuku → Налаштування → Безпека.</string>
+    <string name="device_admin_receiver_label">Nightzuku Device Admin</string>
+    <string name="device_admin_receiver_description">Застарілий приймач відновлення. Вимкнено за замовчуванням; відкликати активні права можна у Nightzuku → Налаштування → Безпека.</string>
     <string name="home_device_admin_active_summary">Nightzuku утримує системні права адміністратора. Відкликати або передати їх можна в розділі «Безпека».</string>
     <string name="home_device_admin_manage">Керувати в Безпеці</string>
     <string name="settings_security_section_device_admin">Адміністратор і власник пристрою</string>
@@ -360,8 +360,6 @@
     <string name="settings_device_admin_transfer_action">Передати</string>
     <string name="settings_device_admin_transfer_success">Права власника передано %1$s</string>
     <string name="settings_device_admin_transfer_failed">Не вдалося передати права: %1$s</string>
-    <string name="settings_device_admin_receiver_title">Приймач Device Admin</string>
-    <string name="settings_device_admin_receiver_summary">Вимкнено за замовчуванням. Вмикайте лише перед ручним налаштуванням Device Owner через ADB.</string>
     <string name="boot_adb_local_network_title">Потрібен дозвіл на локальну мережу</string>
     <string name="boot_adb_local_network_message">Надайте Nightzuku доступ до локальної мережі, щоб автоматично запускати сервер через бездротовий ADB на Android 17+.</string>
     <string name="boot_adb_manual_toggle_title">Увімкніть налагодження по Wi-Fi для запуску Nightzuku</string>

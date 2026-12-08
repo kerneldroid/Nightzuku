@@ -480,21 +480,16 @@ The per-build image analysis can establish framework/provider code and permissio
   reading or writing `Settings.Global`. While the server is active (`UID 2000`),
   `NightDogClient` calls `AdbSettings.preProvisionForAutostart()` to persist
   `adb_allowed_connection_time = 0` so paired keys do not expire after 7 days.
-- **Non-loopback & offline companion architectures:**
-  - **External LAN / OpenWrt / PC mDNS starter** (`tools/nightzuku-lan-starter`):
-    connects over `wlan0` when the phone joins home Wi-Fi; unaffected by Android
-    Doze, `ACCESS_LOCAL_NETWORK`, or a future loopback restriction.
-  - **Hybrid Device Owner bridge** (`DeviceOwnerBridge` +
-    `NightzukuDeviceAdminReceiver`): optional opt-in offline layer surviving cold
-    reboots without Wi-Fi or ADB for package management, runtime permissions, and
-    `Settings.Global.ADB_ENABLED` persistence. The receiver is hidden when
-    inactive and disabled at runtime by default unless opted in under
-    **Settings → Security**, where active Device Owner / Profile Owner / Device
-    Admin status can also be revoked or transferred (API 28+) without requiring
-    the server to be running.
-  - See [loopback restriction memo](../adb-loopback-restriction-memo.md)
-    for forward-looking tracking of the potential `adbd` localhost (`127.0.0.1`)
-    restriction in future QPR releases.
+- **Deferred companion prototypes (archived in `.future/`, disabled/not shipped in `r67`):**
+  - The external LAN mDNS starter (`.future/nightzuku-lan-starter`), Device Owner
+    bridge prototype (`.future/device-owner/`), and loopback restriction triage
+    memo (`.future/adb-loopback-restriction-memo.md`) are parked outside active
+    builds and CI.
+  - Active releases keep only a minimal hidden legacy recovery shim
+    (`DeviceAdminRecovery` + `NightzukuDeviceAdminReceiver`) so devices
+    previously provisioned on `r66` can upgrade safely and revoke or transfer
+    ownership in **Settings → Security**; on all other devices the receiver is
+    disabled at runtime with no opt-in UI.
 
 ## References
 

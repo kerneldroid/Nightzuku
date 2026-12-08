@@ -54,13 +54,12 @@ jobs:
         with:
           workspaces: rust
 
-      - name: Run Rust native and LAN starter unit tests
+      - name: Run Rust native unit tests
         if: ${{ (inputs.suite || 'all') == 'all' || inputs.suite == 'rust' }}
         run: |
           cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
           cargo test --manifest-path rust/Cargo.toml --workspace --locked
           cargo test --manifest-path rust/Cargo.toml --workspace --release --locked
-          cargo test --manifest-path tools/nightzuku-lan-starter/Cargo.toml
 
       - name: Install cargo-ndk
         if: ${{ (inputs.suite || 'all') == 'all' || inputs.suite == 'jvm' }}

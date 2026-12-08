@@ -325,8 +325,8 @@
     <string name="settings_security_user_kind_secondary">Дополнительный</string>
     <string name="settings_security_user_always_allowed">Всегда включён</string>
     <string name="settings_security_user_blocked_by_policy">Заблокирован</string>
-    <string name="device_admin_receiver_label">Nightzuku Device Owner</string>
-    <string name="device_admin_receiver_description">Опциональный офлайн-мост Device Owner. Можно отозвать в любое время в Nightzuku → Настройки → Безопасность.</string>
+    <string name="device_admin_receiver_label">Nightzuku Device Admin</string>
+    <string name="device_admin_receiver_description">Устаревший приёмник для восстановления. Отключён по умолчанию; отозвать активные права можно в Nightzuku → Настройки → Безопасность.</string>
     <string name="home_device_admin_active_summary">Nightzuku удерживает права администратора устройства. Отозвать или передать их можно в «Безопасности».</string>
     <string name="home_device_admin_manage">Управление в Безопасности</string>
     <string name="settings_security_section_device_admin">Администратор и владелец устройства</string>
@@ -354,8 +354,6 @@
     <string name="settings_device_admin_transfer_action">Передать</string>
     <string name="settings_device_admin_transfer_success">Права владельца переданы %1$s</string>
     <string name="settings_device_admin_transfer_failed">Не удалось передать права: %1$s</string>
-    <string name="settings_device_admin_receiver_title">Приёмник Device Admin</string>
-    <string name="settings_device_admin_receiver_summary">Выключен по умолчанию. Включайте только перед ручной настройкой Device Owner через ADB.</string>
     <string name="boot_adb_local_network_title">Требуется доступ к локальной сети</string>
     <string name="boot_adb_local_network_message">Выдайте разрешение на локальную сеть в Nightzuku, чтобы поиск беспроводной отладки на Android 17+ работал автоматически.</string>
     <string name="boot_adb_manual_toggle_title">Включите «Отладку по Wi-Fi» для запуска Nightzuku</string>

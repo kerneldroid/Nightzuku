@@ -27,7 +27,7 @@ import androidx.core.content.ContextCompat
 import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
-import moe.shizuku.manager.admin.DeviceOwnerBridge
+import moe.shizuku.manager.admin.DeviceAdminRecovery
 import moe.shizuku.manager.app.AppActivity
 import moe.shizuku.manager.management.ApplicationManagementActivity
 import moe.shizuku.manager.management.appsViewModel
@@ -79,13 +79,13 @@ abstract class HomeActivity : AppActivity() {
         super.onCreate(savedInstanceState)
 
         SmartLogManager.syncAll(this)
-        DeviceOwnerBridge.refreshStatus(this)
+        DeviceAdminRecovery.refreshStatus(this)
 
         setContent {
             val serviceResource by homeModel.serviceStatus.observeAsState()
             val grantedResource by appsModel.grantedCount.observeAsState()
             val smartLogState by SmartLogManager.uiState.collectAsState()
-            val adminStatus by DeviceOwnerBridge.status.collectAsState()
+            val adminStatus by DeviceAdminRecovery.status.collectAsState()
             val localNetworkPermissionState = remember(permissionRefreshTick.intValue) {
                 buildLocalNetworkPermissionState()
             }
@@ -129,7 +129,7 @@ abstract class HomeActivity : AppActivity() {
                         onRefresh = {
                             checkServerStatus()
                             appsModel.load()
-                            DeviceOwnerBridge.refreshStatus(this@HomeActivity)
+                            DeviceAdminRecovery.refreshStatus(this@HomeActivity)
                         },
                         onSettings = { startActivity(Intent(this@HomeActivity, SettingsActivity::class.java)) },
                         onOpenSecuritySettings = {
@@ -346,7 +346,7 @@ abstract class HomeActivity : AppActivity() {
         // made there must be visible without a manual pull-to-refresh.
         appsModel.load()
         SmartLogManager.syncAll(this)
-        DeviceOwnerBridge.refreshStatus(this)
+        DeviceAdminRecovery.refreshStatus(this)
         permissionRefreshTick.intValue++
     }
 
