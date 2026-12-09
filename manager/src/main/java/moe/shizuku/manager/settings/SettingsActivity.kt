@@ -48,7 +48,7 @@ class SettingsActivity : AppActivity() {
             var phoneRoute by rememberSaveable(stateSaver = PhoneSettingsRouteSaver) {
                 mutableStateOf(initialRoute)
             }
-            var secondarySubscreen by rememberSaveable {
+            var secondarySubscreen by rememberSaveable(stateSaver = SecondarySubscreenSaver) {
                 mutableStateOf(SecondarySubscreen.ROOT)
             }
 

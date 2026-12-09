@@ -15,6 +15,13 @@
     ** requireNonNull(...);
 }
 
+# Enum.valueOf (used by Java deserialization of Serializable enums, e.g. enums stored
+# in saved-state Bundles) reflectively calls values(); keep it like proguard-android-optimize.txt does.
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
 -keepnames class moe.shizuku.api.BinderContainer
 
 # InstalledPackagesCompat resolves this service holder by name/field at runtime.
