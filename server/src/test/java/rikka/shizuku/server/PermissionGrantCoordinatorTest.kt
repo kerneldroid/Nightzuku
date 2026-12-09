@@ -24,6 +24,7 @@ class PermissionGrantCoordinatorTest {
         val clientManager: ShizukuClientManager = mock(ShizukuClientManager::class.java)
         val userServiceManager: ShizukuUserServiceManager = mock(ShizukuUserServiceManager::class.java)
         val revokedUids = mutableListOf<Pair<Int, List<String>>>()
+        val grantedUids = mutableListOf<Int>()
         val syncedRuntime = mutableListOf<Pair<Int, Boolean>>()
         val forceStopped = mutableListOf<Pair<String, Int>>()
 
@@ -38,7 +39,8 @@ class PermissionGrantCoordinatorTest {
             currentTimeMillis = { nowEpoch },
             packagesForUid = packagesForUid,
             forceStopPackage = { pkg, userId -> forceStopped.add(pkg to userId) },
-            syncRuntimePermissions = { uid, allowed -> syncedRuntime.add(uid to allowed) }
+            syncRuntimePermissions = { uid, allowed -> syncedRuntime.add(uid to allowed) },
+            onPermissionGrantedForUid = { uid -> grantedUids.add(uid) }
         )
     }
 
@@ -70,7 +72,7 @@ class PermissionGrantCoordinatorTest {
     }
 
     @Test
-    fun `timed access grant tracks remaining time and revokes cleanly on expiration`() {
+    fun `timed access grant tracks remaining time, dispatches binder, and revokes cleanly on expiration`() {
         val h = Harness(nowElapsed = 50_000L, packagesForUid = { listOf("com.example.timed") })
         val clientRecord = ClientRecord(10200, 3001, null, "com.example.timed", 13).apply { allowed = false }
 
@@ -83,6 +85,7 @@ class PermissionGrantCoordinatorTest {
         assertTrue(h.coordinator.isTemporaryGrantActive(10200))
         assertEquals(60_000L, h.coordinator.getAccessTimerRemainingMs(10200))
         assertTrue(clientRecord.allowed)
+        assertEquals(listOf(10200), h.grantedUids)
         assertEquals(listOf(10200 to true), h.syncedRuntime)
         verify(h.configManager).setAccessExpiry(10200, mutableListOf("com.example.timed"), h.nowEpoch + 60_000L)
 
@@ -95,6 +98,25 @@ class PermissionGrantCoordinatorTest {
         assertEquals(listOf(10200 to listOf("com.example.timed")), h.revokedUids)
         assertEquals(listOf("com.example.timed" to 0), h.forceStopped)
         assertEquals(listOf(10200 to true, 10200 to false), h.syncedRuntime)
+    }
+
+    @Test
+    fun `one-time and timed grants dispatch binder to already-running clients when not paused`() {
+        val h = Harness(packagesForUid = { listOf("com.example.client") })
+        `when`(h.clientManager.findClients(10600)).thenReturn(emptyList())
+        `when`(h.configManager.find(10600)).thenReturn(null)
+
+        // While paused, granting should not push the binder yet.
+        `when`(h.configManager.isAccessPaused()).thenReturn(true)
+        h.coordinator.setOneTimeGrantForUid(10600, true)
+        h.coordinator.setAccessTimerForUid(10600, 30_000L)
+        assertEquals(emptyList<Int>(), h.grantedUids)
+
+        // When unpaused, both one-time and permanent transitions dispatch the binder.
+        `when`(h.configManager.isAccessPaused()).thenReturn(false)
+        h.coordinator.setOneTimeGrantForUid(10600, true)
+        h.coordinator.setOneTimeGrantForUid(10600, false)
+        assertEquals(listOf(10600, 10600), h.grantedUids)
     }
 
     @Test
@@ -127,18 +149,21 @@ class PermissionGrantCoordinatorTest {
         `when`(h.clientManager.getActiveClients()).thenReturn(listOf(allowedRecord, deniedRecord))
         `when`(h.configManager.find(10401)).thenReturn(ShizukuConfig.PackageEntry(10401, ConfigManager.FLAG_ALLOWED))
         `when`(h.configManager.find(10402)).thenReturn(ShizukuConfig.PackageEntry(10402, ConfigManager.FLAG_DENIED))
+        `when`(h.configManager.allowedUids()).thenReturn(listOf(10401, 10403))
         `when`(h.clientManager.isOneTimeGranted(10401)).thenReturn(false)
         `when`(h.clientManager.isOneTimeGranted(10402)).thenReturn(false)
 
         h.coordinator.setAccessPaused(true)
         assertFalse(allowedRecord.allowed)
         assertFalse(deniedRecord.allowed)
+        assertEquals(emptyList<Int>(), h.grantedUids)
         verify(h.configManager).setAccessPaused(true)
         verify(h.userServiceManager).setAccessPaused(true)
 
         h.coordinator.setAccessPaused(false)
         assertTrue(allowedRecord.allowed)
         assertFalse(deniedRecord.allowed)
+        assertEquals(listOf(10403), h.grantedUids)
         verify(h.configManager).setAccessPaused(false)
         verify(h.userServiceManager).setAccessPaused(false)
     }

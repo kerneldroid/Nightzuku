@@ -142,10 +142,14 @@ class ShizukuManagerProvider : NightProvider() {
         }
     }
 
+    private fun isPrivilegedOrSelfCaller(): Boolean {
+        val callingUid = Binder.getCallingUid()
+        return callingUid == 0 || callingUid == 2000 || callingUid == Process.myUid()
+    }
+
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         if (method == SmartLogEngine.METHOD_PUSH_SMART_LOG) {
-            val callingUid = Binder.getCallingUid()
-            if (callingUid != 0 && callingUid != 2000 && callingUid != Process.myUid()) {
+            if (!isPrivilegedOrSelfCaller()) {
                 return null
             }
             val ctx = context ?: return null
@@ -164,6 +168,9 @@ class ShizukuManagerProvider : NightProvider() {
         }
 
         if (method == NightProtocol.METHOD_GET_BINDER) {
+            if (!isPrivilegedOrSelfCaller()) {
+                return null
+            }
             val superReply = super.call(method, arg, extras ?: Bundle())
             val extracted = LegacyParcelCodec.extractBinderFromBundle(superReply)
             if (extracted != null && extracted.pingBinder()) {
@@ -183,6 +190,9 @@ class ShizukuManagerProvider : NightProvider() {
 
         return when (method) {
             NightProtocol.METHOD_SEND_USER_SERVICE, METHOD_SEND_USER_SERVICE -> {
+                if (!isPrivilegedOrSelfCaller()) {
+                    return null
+                }
                 handleSendUserService(extras)
             }
             else -> super.call(method, arg, extras)

@@ -510,6 +510,9 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
             }
 
             permissionCoordinator.syncRuntimePermissionsForUid(uid, allowed)
+            if (effectiveAllowed) {
+                BinderSender.dispatchToUid(uid)
+            }
         } else if ((mask and NightProtocol.MASK_CAPABILITIES) != 0) {
             notifyCapabilitiesUpdated(uid)
         }

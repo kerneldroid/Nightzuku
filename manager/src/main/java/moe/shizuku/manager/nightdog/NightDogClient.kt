@@ -25,6 +25,7 @@ import com.topjohnwu.superuser.Shell
 import kerneldroid.nightzuku.api.NightClient
 import kotlinx.coroutines.delay
 import moe.shizuku.manager.ShizukuSettings.LaunchMethod
+import moe.shizuku.manager.receiver.AdbBootStartScheduler
 import moe.shizuku.manager.service.DirectBootStartService
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.utils.EnvironmentUtils
@@ -56,6 +57,31 @@ object NightDogClient {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile
     private var appContext: Context? = null
+
+    internal var startDirectBootForRevive: (Context, Int) -> Boolean = { context, launchMode ->
+        DirectBootStartService.startManual(context, forceLaunchMode = launchMode)
+    }
+
+    internal var scheduleAdbJobForRevive: (Context, Int, Boolean) -> Boolean = { context, bootCount, manual ->
+        AdbBootStartScheduler.schedule(context, bootCount = bootCount, manualControl = manual)
+    }
+
+    internal fun resetReviveHooksForTesting() {
+        startDirectBootForRevive = { context, launchMode ->
+            DirectBootStartService.startManual(context, forceLaunchMode = launchMode)
+        }
+        scheduleAdbJobForRevive = { context, bootCount, manual ->
+            AdbBootStartScheduler.schedule(context, bootCount = bootCount, manualControl = manual)
+        }
+    }
+
+    internal fun startAdbRevive(context: Context): Boolean {
+        if (startDirectBootForRevive(context, LaunchMethod.ADB)) {
+            return true
+        }
+        LOGGER.w("NightDogClient: DirectBootStartService.startManual refused; falling back to AdbBootStartScheduler")
+        return scheduleAdbJobForRevive(context, -1, true)
+    }
 
     private val _watchdogStatus = MutableStateFlow<ServerWatchdogStatus?>(null)
     val watchdogStatus: StateFlow<ServerWatchdogStatus?> = _watchdogStatus.asStateFlow()
@@ -114,7 +140,7 @@ object NightDogClient {
                     }
                 }
             } else {
-                DirectBootStartService.startManual(ctx, forceLaunchMode = LaunchMethod.ADB)
+                startAdbRevive(ctx)
             }
         }
     }

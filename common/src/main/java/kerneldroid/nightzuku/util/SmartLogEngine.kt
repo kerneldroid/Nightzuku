@@ -102,6 +102,7 @@ object SmartLogEngine {
     const val MAX_SNAPSHOTS_RETAINED = 25
     private const val MAX_SPOOL_FILE_BYTES = 128 * 1024
     private const val MODE_OWNER_ONLY = 0x180
+    private const val SHELL_UID = 2000
 
     data class SmartLogSnapshot(
         val id: String = UUID.randomUUID().toString().take(8),
@@ -325,23 +326,46 @@ object SmartLogEngine {
 
     @JvmStatic
     fun appendSnapshotToFile(file: File, snapshot: SmartLogSnapshot) {
+        val isShellSpool = file.absolutePath == SPOOL_SHELL_PATH
         withSpool(file, OsConstants.O_RDWR or OsConstants.O_CREAT) { fd ->
             val existing = parseSnapshots(readSpoolText(fd))
-            writeSpool(fd, mergeSnapshots(existing, listOf(snapshot)))
+            writeSpool(fd, mergeSnapshots(existing, listOf(snapshot)), isShellSpool)
         }
     }
 
     @JvmStatic
     fun writeSpool(file: File, snapshots: List<SmartLogSnapshot>) {
-        withSpool(file, OsConstants.O_WRONLY or OsConstants.O_CREAT) { fd -> writeSpool(fd, snapshots) }
+        val isShellSpool = file.absolutePath == SPOOL_SHELL_PATH
+        withSpool(file, OsConstants.O_WRONLY or OsConstants.O_CREAT) { fd ->
+            writeSpool(fd, snapshots, isShellSpool)
+        }
     }
 
-    private fun writeSpool(fd: FileDescriptor, snapshots: List<SmartLogSnapshot>) {
+    internal fun shouldChownShellSpool(path: String, effectiveUid: Int): Boolean {
+        return effectiveUid == 0 && path == SPOOL_SHELL_PATH
+    }
+
+    private fun currentEffectiveUid(): Int {
+        return runCatching { Os.geteuid() }.getOrElse {
+            runCatching { Process.myUid() }.getOrDefault(-1)
+        }
+    }
+
+    private fun writeSpool(
+        fd: FileDescriptor,
+        snapshots: List<SmartLogSnapshot>,
+        isShellSpool: Boolean
+    ) {
         var start = 0
         var bytes = serializeSnapshots(snapshots).toByteArray(Charsets.UTF_8)
         while (bytes.size > MAX_SPOOL_FILE_BYTES && start < snapshots.lastIndex) {
             start++
             bytes = serializeSnapshots(snapshots.subList(start, snapshots.size)).toByteArray(Charsets.UTF_8)
+        }
+        // Keep the shared shell spool owned by shell (2000:2000) even when written under root
+        // (uid 0), so a later ADB-mode session (uid 2000) does not hit EACCES on mode 0600.
+        if (isShellSpool && currentEffectiveUid() == 0) {
+            runCatching { Os.fchown(fd, SHELL_UID, SHELL_UID) }
         }
         Os.fchmod(fd, MODE_OWNER_ONLY)
         Os.lseek(fd, 0, OsConstants.SEEK_SET)
@@ -364,8 +388,13 @@ object SmartLogEngine {
         try {
             val stat = Os.fstat(fd)
             if (!OsConstants.S_ISREG(stat.st_mode) || stat.st_nlink != 1L) return null
-            if (file.absolutePath == SPOOL_SHELL_PATH && stat.st_uid != 0 && stat.st_uid != 2000) {
-                return null
+            if (file.absolutePath == SPOOL_SHELL_PATH) {
+                if (stat.st_uid != 0 && stat.st_uid != SHELL_UID) {
+                    return null
+                }
+                if (stat.st_uid != SHELL_UID && shouldChownShellSpool(file.absolutePath, currentEffectiveUid())) {
+                    runCatching { Os.fchown(fd, SHELL_UID, SHELL_UID) }
+                }
             }
             return action(fd)
         } catch (_: Exception) {

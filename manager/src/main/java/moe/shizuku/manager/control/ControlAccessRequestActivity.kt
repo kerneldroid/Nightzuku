@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -187,7 +190,7 @@ class ControlAccessRequestActivity : AppActivity() {
             ?.takeIf { it.isNotEmpty() }
             ?: ControlProtocol.DEFAULT_SCOPES
         val requestedKey = intent.getBooleanExtra(ControlProtocol.EXTRA_REQUEST_KEY, false)
-        val reason = intent.getStringExtra(ControlProtocol.EXTRA_REQUEST_REASON)?.trim().orEmpty()
+        val reason = sanitizeRequestReason(intent.getStringExtra(ControlProtocol.EXTRA_REQUEST_REASON))
         val shortCert = ControlCrypto.shortFingerprint(certSha256)
 
         setContent {
@@ -205,7 +208,13 @@ class ControlAccessRequestActivity : AppActivity() {
                         Text(stringResource(R.string.control_request_title))
                     },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 420.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Text(
                                 text = stringResource(R.string.control_request_app_message, appLabel),
                                 style = MaterialTheme.typography.bodyMedium
@@ -336,5 +345,12 @@ class ControlAccessRequestActivity : AppActivity() {
     companion object {
         private const val TAP_GRACE_WINDOW_MS = 400L
         private const val FLAG_WINDOW_IS_PARTIALLY_OBSCURED_COMPAT = 0x2
+
+        internal fun sanitizeRequestReason(rawReason: CharSequence?): String =
+            LabelSanitizer.sanitize(
+                rawReason,
+                fallback = "",
+                maxCodePoints = LabelSanitizer.DEFAULT_MAX_CODE_POINTS
+            )
     }
 }

@@ -719,6 +719,7 @@ object SmartLogManager {
     /**
      * Builds the comprehensive Smart Log report for display in the dialog or copying to clipboard.
      */
+    @androidx.annotation.WorkerThread
     @JvmStatic
     fun buildFullReport(
         context: Context,

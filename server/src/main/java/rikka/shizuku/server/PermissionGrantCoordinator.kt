@@ -31,6 +31,9 @@ internal class PermissionGrantCoordinator(
     },
     private val syncRuntimePermissions: (uid: Int, allowed: Boolean) -> Unit = { uid, allowed ->
         defaultSyncRuntimePermissionsForUid(uid, allowed)
+    },
+    private val onPermissionGrantedForUid: (uid: Int) -> Unit = { uid ->
+        BinderSender.dispatchToUid(uid)
     }
 ) {
 
@@ -170,6 +173,9 @@ internal class PermissionGrantCoordinator(
             pushPermissionState(record, false, caps)
         }
         syncRuntimePermissions(uid, true)
+        if (!paused) {
+            onPermissionGrantedForUid(uid)
+        }
     }
 
     internal fun setOneTimeGrantForUid(uid: Int, enabled: Boolean) {
@@ -198,6 +204,9 @@ internal class PermissionGrantCoordinator(
             }
             syncRuntimePermissions(uid, true)
         }
+        if (!paused) {
+            onPermissionGrantedForUid(uid)
+        }
     }
 
     internal fun setAccessPaused(paused: Boolean) {
@@ -205,7 +214,9 @@ internal class PermissionGrantCoordinator(
         configManager.setAccessPaused(paused)
         userServiceManager.setAccessPaused(paused)
 
+        val activeClientUids = HashSet<Int>()
         for (record in clientManager.getActiveClients()) {
+            activeClientUids.add(record.uid)
             val entry = configManager.find(record.uid)
             val tempGrant = isTemporaryGrantActive(record.uid)
             val allowed = !paused && (entry?.isAllowed() == true || tempGrant)
@@ -213,6 +224,20 @@ internal class PermissionGrantCoordinator(
             val caps = TransactGuard.effectiveCapabilities(entry, paused, tempGrant)
             record.allowed = allowed
             pushPermissionState(record, denied, caps)
+        }
+        if (!paused) {
+            val authorizedUids = LinkedHashSet<Int>()
+            configManager.allowedUids()?.let { authorizedUids.addAll(it) }
+            for (uid in accessTimerExpiry.keys) {
+                if (getAccessTimerRemainingMs(uid) > 0L) {
+                    authorizedUids.add(uid)
+                }
+            }
+            for (uid in authorizedUids) {
+                if (uid !in activeClientUids) {
+                    onPermissionGrantedForUid(uid)
+                }
+            }
         }
     }
 

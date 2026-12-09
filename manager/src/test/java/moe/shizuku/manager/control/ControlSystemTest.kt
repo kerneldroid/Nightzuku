@@ -818,4 +818,69 @@ class ControlSystemTest {
         )
         assertEquals(ControlProtocol.CODE_REPLAY_DETECTED, (longRes as AuthDecision.Denied).code)
     }
+
+    @Test
+    fun `NightzukuControlRuntime startServer and restartServer fall back to AdbBootStartScheduler`() {
+        try {
+            val scheduledCalls = mutableListOf<Triple<Int, Boolean, Long>>()
+            var fgsAttempts = 0
+            var exitCalls = 0
+
+            NightzukuControlRuntime.startDirectBoot = { _, _ ->
+                fgsAttempts++
+                false
+            }
+            NightzukuControlRuntime.scheduleAdbJob = { _, bootCount, manual, minLatencyMs ->
+                scheduledCalls.add(Triple(bootCount, manual, minLatencyMs))
+                true
+            }
+            NightzukuControlRuntime.pingServer = { false }
+
+            assertTrue(NightzukuControlRuntime.startServer(context, ControlProtocol.MODE_ADB))
+            assertEquals(1, fgsAttempts)
+            assertEquals(listOf(Triple(-1, true, 0L)), scheduledCalls)
+
+            scheduledCalls.clear()
+            NightzukuControlRuntime.pingServer = { true }
+            NightzukuControlRuntime.exitServer = { exitCalls++ }
+
+            assertTrue(NightzukuControlRuntime.restartServer(context, ControlProtocol.MODE_ADB, pauseNightDog = false))
+            assertEquals(1, exitCalls)
+            assertEquals(
+                listOf(Triple(-1, true, NightzukuControlRuntime.RESTART_DELAY_MS)),
+                scheduledCalls
+            )
+        } finally {
+            NightzukuControlRuntime.resetHooksForTesting()
+        }
+    }
+
+    @Test
+    fun `NightDogClient startAdbRevive falls back to AdbBootStartScheduler when FGS start fails`() {
+        try {
+            val scheduled = mutableListOf<Pair<Int, Boolean>>()
+            moe.shizuku.manager.nightdog.NightDogClient.startDirectBootForRevive = { _, _ -> false }
+            moe.shizuku.manager.nightdog.NightDogClient.scheduleAdbJobForRevive = { _, bootCount, manual ->
+                scheduled.add(bootCount to manual)
+                true
+            }
+
+            assertTrue(moe.shizuku.manager.nightdog.NightDogClient.startAdbRevive(context))
+            assertEquals(listOf(-1 to true), scheduled)
+        } finally {
+            moe.shizuku.manager.nightdog.NightDogClient.resetReviveHooksForTesting()
+        }
+    }
+
+    @Test
+    fun `ControlAccessRequestActivity sanitizeRequestReason strips bidi, newlines, and caps length`() {
+        val malicious = "\u202EAutomate\u0007 tasks\nFake second line claiming system prompt"
+        val sanitized = ControlAccessRequestActivity.sanitizeRequestReason(malicious)
+        assertEquals("Automate tasks", sanitized)
+
+        val huge = "x".repeat(500)
+        assertEquals(200, ControlAccessRequestActivity.sanitizeRequestReason(huge).length)
+        assertEquals("", ControlAccessRequestActivity.sanitizeRequestReason("   \n\u202E  "))
+        assertEquals("", ControlAccessRequestActivity.sanitizeRequestReason(null))
+    }
 }

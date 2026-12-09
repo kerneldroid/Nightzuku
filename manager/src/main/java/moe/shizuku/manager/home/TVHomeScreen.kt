@@ -24,6 +24,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -40,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 import androidx.tv.material3.Text as TvText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
@@ -55,6 +60,7 @@ import moe.shizuku.manager.ui.compose.TvStaticCard
 import moe.shizuku.manager.ui.compose.TvStatusTag
 import moe.shizuku.manager.ui.compose.TvTwoPaneLayout
 import moe.shizuku.manager.utils.EnvironmentUtils
+import moe.shizuku.manager.utils.SmartLogManager
 import rikka.lifecycle.Resource
 
 @Composable
@@ -87,9 +93,19 @@ internal fun TVHomeScreen(
     val running = status.isRunning
     val adbPermission = status.permission
     val canUseWirelessAdb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || EnvironmentUtils.getAdbTcpPort() > 0
-
-    val diagnostics = remember(status, grantedCount, localNetworkPermissionState) {
-        buildDiagnostics(context, status, grantedCount, localNetworkPermissionState)
+    val smartLogState by SmartLogManager.uiState.collectAsState()
+    val diagnosticsSummary = remember(status, grantedCount, localNetworkPermissionState, smartLogState) {
+        buildDiagnosticsCardSummary(context, status, grantedCount, localNetworkPermissionState, smartLogState)
+    }
+    val diagnostics by produceState(
+        initialValue = diagnosticsSummary,
+        key1 = status,
+        key2 = grantedCount,
+        key3 = Triple(localNetworkPermissionState, smartLogState, context)
+    ) {
+        value = withContext(Dispatchers.IO) {
+            buildDiagnostics(context, status, grantedCount, localNetworkPermissionState)
+        }
     }
 
     val lazyListState = rememberLazyListState()

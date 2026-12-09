@@ -20,10 +20,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
@@ -288,18 +291,34 @@ abstract class HomeActivity : AppActivity() {
                     if (smartLogState.shouldShowRecoveryDialog || showManualSmartLogDialog) {
                         val currentStatus = serviceResource?.data ?: moe.shizuku.manager.model.ServiceStatus()
                         val currentGranted = grantedResource?.data ?: 0
-                        val fullSmartLog = remember(
+                        val initialSummary = remember(
                             currentStatus,
                             currentGranted,
                             localNetworkPermissionState,
                             smartLogState
                         ) {
-                            buildDiagnostics(
+                            buildDiagnosticsCardSummary(
                                 this@HomeActivity,
                                 currentStatus,
                                 currentGranted,
-                                localNetworkPermissionState
+                                localNetworkPermissionState,
+                                smartLogState
                             )
+                        }
+                        val fullSmartLog by produceState(
+                            initialValue = initialSummary,
+                            key1 = currentStatus,
+                            key2 = currentGranted,
+                            key3 = Triple(localNetworkPermissionState, smartLogState, showManualSmartLogDialog)
+                        ) {
+                            value = withContext(Dispatchers.IO) {
+                                buildDiagnostics(
+                                    this@HomeActivity,
+                                    currentStatus,
+                                    currentGranted,
+                                    localNetworkPermissionState
+                                )
+                            }
                         }
                         SmartLogRecoveryDialog(
                             logText = fullSmartLog,

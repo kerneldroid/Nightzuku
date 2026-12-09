@@ -184,4 +184,12 @@ class SmartLogEngineTest {
             SmartLogEngine.setManagerPackage(original)
         }
     }
+
+    @Test
+    fun shouldChownShellSpoolOnlyForRootAndShellSpoolPath() {
+        assertTrue(SmartLogEngine.shouldChownShellSpool(SmartLogEngine.SPOOL_SHELL_PATH, 0))
+        assertTrue(!SmartLogEngine.shouldChownShellSpool(SmartLogEngine.SPOOL_SHELL_PATH, 2000))
+        assertTrue(!SmartLogEngine.shouldChownShellSpool(SmartLogEngine.SPOOL_SHELL_PATH, 10123))
+        assertTrue(!SmartLogEngine.shouldChownShellSpool("/tmp/other.log", 0))
+    }
 }

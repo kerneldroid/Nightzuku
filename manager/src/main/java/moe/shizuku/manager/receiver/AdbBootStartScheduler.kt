@@ -68,7 +68,12 @@ object AdbBootStartScheduler {
 
     @JvmStatic
     @JvmOverloads
-    fun schedule(context: Context, bootCount: Int, manualControl: Boolean = false): Boolean {
+    fun schedule(
+        context: Context,
+        bootCount: Int,
+        manualControl: Boolean = false,
+        minLatencyMs: Long = 0L
+    ): Boolean {
         val hasTcpPort = EnvironmentUtils.getAdbTcpPort() in 1..65535
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !hasTcpPort) {
             return false
@@ -96,14 +101,24 @@ object AdbBootStartScheduler {
                     JobInfo.NETWORK_TYPE_UNMETERED
                 }
             )
+        if (minLatencyMs > 0L) {
+            builder.setMinimumLatency(minLatencyMs)
+        }
 
         val result = runCatching {
             scheduler.schedule(builder.build())
         }.onFailure { t ->
-            Log.e(AppConstants.TAG, "Failed to schedule AdbBootStartJobService (bootCount=$bootCount, manual=$manualControl)", t)
+            Log.e(
+                AppConstants.TAG,
+                "Failed to schedule AdbBootStartJobService (bootCount=$bootCount, manual=$manualControl, minLatencyMs=$minLatencyMs)",
+                t
+            )
         }.getOrDefault(JobScheduler.RESULT_FAILURE)
 
-        Log.d(AppConstants.TAG, "Scheduled AdbBootStartJobService (bootCount=$bootCount, manual=$manualControl, result=$result)")
+        Log.d(
+            AppConstants.TAG,
+            "Scheduled AdbBootStartJobService (bootCount=$bootCount, manual=$manualControl, minLatencyMs=$minLatencyMs, result=$result)"
+        )
         return result == JobScheduler.RESULT_SUCCESS
     }
 

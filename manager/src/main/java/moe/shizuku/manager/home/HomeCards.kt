@@ -15,8 +15,10 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -242,9 +244,6 @@ internal fun HomeScreen(
     var isRefreshing by remember { mutableStateOf(false) }
     val pullToRefreshState = rememberPullToRefreshState()
     val smartLogState by SmartLogManager.uiState.collectAsState()
-    val diagnostics = remember(status, grantedCount, localNetworkPermissionState, smartLogState) {
-        buildDiagnostics(context, status, grantedCount, localNetworkPermissionState)
-    }
     val diagnosticsSummary = remember(status, grantedCount, localNetworkPermissionState, smartLogState) {
         buildDiagnosticsCardSummary(context, status, grantedCount, localNetworkPermissionState, smartLogState)
     }
@@ -502,7 +501,19 @@ internal fun HomeScreen(
                             HomeRowButton(
                                 label = R.string.home_diagnostics_copy,
                                 icon = R.drawable.ic_content_copy_24,
-                                onClick = { onCopyDiagnostics(diagnostics) },
+                                onClick = {
+                                    scope.launch {
+                                        val report = withContext(Dispatchers.IO) {
+                                            buildDiagnostics(
+                                                context,
+                                                status,
+                                                grantedCount,
+                                                localNetworkPermissionState
+                                            )
+                                        }
+                                        onCopyDiagnostics(report)
+                                    }
+                                },
                                 iconOnly = true
                             )
                         }
@@ -1027,6 +1038,7 @@ internal fun buildServiceSummary(context: android.content.Context, status: Servi
     return htmlToPlainText(raw)
 }
 
+@androidx.annotation.WorkerThread
 internal fun buildDiagnostics(
     context: android.content.Context,
     status: ServiceStatus,

@@ -163,6 +163,13 @@ pub fn format_smart_snapshot(
     )
 }
 
+const SHELL_UID: libc::uid_t = 2000;
+const SHELL_GID: libc::gid_t = 2000;
+
+fn should_chown_shell_spool(euid: libc::uid_t, path: &str) -> bool {
+    euid == 0 && path == SMART_LOG_SHELL_PATH
+}
+
 fn append_to_spool_file(path: &str, payload: &[u8]) -> Option<()> {
     let mut file = OpenOptions::new()
         .create(true)
@@ -180,6 +187,11 @@ fn append_to_spool_file(path: &str, payload: &[u8]) -> Option<()> {
         || !matches!(metadata.uid(), 0 | 2000) && metadata.uid() != uid
     {
         return None;
+    }
+    if should_chown_shell_spool(uid, path) {
+        // Keep the shared shell spool owned by shell (2000:2000) so a later ADB-mode
+        // session (uid 2000) can still read and append after a root-mode run.
+        let _ = unsafe { libc::fchown(file.as_raw_fd(), SHELL_UID, SHELL_GID) };
     }
     if unsafe { libc::fchmod(file.as_raw_fd(), 0o600) } != 0 {
         return None;
@@ -339,5 +351,13 @@ mod tests {
         assert!(append_to_spool_file(link.to_str().unwrap(), b"ignored").is_none());
         assert_eq!(fs::read(&spool).unwrap(), b"snapshot");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn shell_spool_chown_applies_only_to_root_and_shell_spool_path() {
+        assert!(should_chown_shell_spool(0, SMART_LOG_SHELL_PATH));
+        assert!(!should_chown_shell_spool(2000, SMART_LOG_SHELL_PATH));
+        assert!(!should_chown_shell_spool(10123, SMART_LOG_SHELL_PATH));
+        assert!(!should_chown_shell_spool(0, "/tmp/nightzuku_smart.log"));
     }
 }

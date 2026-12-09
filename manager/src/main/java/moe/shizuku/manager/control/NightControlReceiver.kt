@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import moe.shizuku.manager.ShizukuSettings
 
 /**
@@ -96,10 +99,30 @@ class NightControlReceiver : BroadcastReceiver() {
             }
         }
 
-        if (isOrderedBroadcast) {
-            val ok = responseBundle.getBoolean(ControlProtocol.RESP_OK, false)
+        val ordered = isOrderedBroadcast
+        val ok = responseBundle.getBoolean(ControlProtocol.RESP_OK, false)
+        val respCode = responseBundle.getString(ControlProtocol.RESP_CODE)
+        val pending = if (ok && respCode == ControlProtocol.CODE_STARTING) {
+            runCatching { goAsync() }.getOrNull()
+        } else {
+            null
+        }
+
+        if (pending != null) {
+            val resultCodeValue = if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED
+            if (ordered) {
+                pending.setResult(resultCodeValue, respCode, responseBundle)
+            }
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    NightzukuControlRuntime.awaitPendingOperation()
+                } finally {
+                    pending.finish()
+                }
+            }
+        } else if (ordered) {
             resultCode = if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED
-            resultData = responseBundle.getString(ControlProtocol.RESP_CODE)
+            resultData = respCode
             setResultExtras(responseBundle)
         }
     }

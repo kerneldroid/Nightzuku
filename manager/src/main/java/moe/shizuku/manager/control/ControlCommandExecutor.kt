@@ -6,13 +6,16 @@ import android.util.Log
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ShizukuSettings.LaunchMethod
 import moe.shizuku.manager.nightdog.NightDogClient
+import moe.shizuku.manager.receiver.AdbBootStartScheduler
 import moe.shizuku.manager.service.DirectBootStartService
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.utils.EnvironmentUtils
@@ -32,9 +35,50 @@ interface ControlRuntime {
 
 object NightzukuControlRuntime : ControlRuntime {
 
+    internal const val RESTART_DELAY_MS = 750L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    override fun isServerRunning(): Boolean = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+    @Volatile
+    private var lastAsyncOperation: Job? = null
+
+    internal var startDirectBoot: (Context, Int) -> Boolean = { context, launchMode ->
+        DirectBootStartService.startManual(context, forceLaunchMode = launchMode)
+    }
+
+    internal var scheduleAdbJob: (Context, Int, Boolean, Long) -> Boolean = { context, bootCount, manual, minLatencyMs ->
+        AdbBootStartScheduler.schedule(context, bootCount = bootCount, manualControl = manual, minLatencyMs = minLatencyMs)
+    }
+
+    internal var pingServer: () -> Boolean = {
+        runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+    }
+
+    internal var exitServer: () -> Unit = {
+        runCatching { Shizuku.exit() }
+    }
+
+    internal fun resetHooksForTesting() {
+        startDirectBoot = { context, launchMode ->
+            DirectBootStartService.startManual(context, forceLaunchMode = launchMode)
+        }
+        scheduleAdbJob = { context, bootCount, manual, minLatencyMs ->
+            AdbBootStartScheduler.schedule(context, bootCount = bootCount, manualControl = manual, minLatencyMs = minLatencyMs)
+        }
+        pingServer = { runCatching { Shizuku.pingBinder() }.getOrDefault(false) }
+        exitServer = { runCatching { Shizuku.exit() } }
+        lastAsyncOperation?.cancel()
+        lastAsyncOperation = null
+    }
+
+    internal suspend fun awaitPendingOperation(timeoutMs: Long = 5_000L) {
+        val job = lastAsyncOperation ?: return
+        withTimeoutOrNull(timeoutMs) {
+            job.join()
+        }
+    }
+
+    override fun isServerRunning(): Boolean = pingServer()
 
     override fun getServerUid(): Int = if (isServerRunning()) {
         runCatching { Shizuku.getUid() }.getOrDefault(-1)
@@ -57,29 +101,43 @@ object NightzukuControlRuntime : ControlRuntime {
         true
     }.getOrDefault(false)
 
-    override fun startServer(context: Context, mode: String): Boolean {
-        val resolvedMode = when (ControlProtocol.normalizeMode(mode)) {
-            ControlProtocol.MODE_ROOT -> LaunchMethod.ROOT
-            ControlProtocol.MODE_ADB -> LaunchMethod.ADB
-            else -> ShizukuSettings.resolveBootLaunchMethod(isRooted())
+    private fun resolveLaunchMode(mode: String): Int = when (ControlProtocol.normalizeMode(mode)) {
+        ControlProtocol.MODE_ROOT -> LaunchMethod.ROOT
+        ControlProtocol.MODE_ADB -> LaunchMethod.ADB
+        else -> ShizukuSettings.resolveBootLaunchMethod(isRooted())
+    }
+
+    private fun startAdbWithFallback(context: Context): Boolean {
+        if (startDirectBoot(context, LaunchMethod.ADB)) {
+            return true
         }
+        Log.w(AppConstants.TAG, "DirectBootStartService.startManual refused; falling back to AdbBootStartScheduler")
+        return scheduleAdbJob(context, -1, true, 0L)
+    }
+
+    private fun executeRootStart() {
+        runCatching {
+            if (!Shell.getShell().isRoot) {
+                Shell.getCachedShell()?.close()
+                return
+            }
+            Shell.cmd(Starter.internalCommand).exec()
+        }.onFailure {
+            Log.w(AppConstants.TAG, "Control start via root failed", it)
+        }
+    }
+
+    override fun startServer(context: Context, mode: String): Boolean {
+        val resolvedMode = resolveLaunchMode(mode)
 
         return if (resolvedMode == LaunchMethod.ROOT) {
             if (!isRooted()) return false
-            scope.launch {
-                runCatching {
-                    if (!Shell.getShell().isRoot) {
-                        Shell.getCachedShell()?.close()
-                        return@launch
-                    }
-                    Shell.cmd(Starter.internalCommand).exec()
-                }.onFailure {
-                    Log.w(AppConstants.TAG, "Control start via root failed", it)
-                }
+            lastAsyncOperation = scope.launch {
+                executeRootStart()
             }
             true
         } else {
-            DirectBootStartService.startManual(context, forceLaunchMode = LaunchMethod.ADB)
+            startAdbWithFallback(context)
         }
     }
 
@@ -92,23 +150,40 @@ object NightzukuControlRuntime : ControlRuntime {
         val appCtx = runCatching { moe.shizuku.manager.application.applicationContext }.getOrNull()
         moe.shizuku.manager.adb.AdbSettings.applyOnStopPolicy(appCtx)
         return runCatching {
-            Shizuku.exit()
+            exitServer()
             true
         }.getOrDefault(false)
     }
 
     override fun restartServer(context: Context, mode: String, pauseNightDog: Boolean): Boolean {
         val appCtx = context.applicationContext ?: context
+        val resolvedMode = resolveLaunchMode(mode)
+        if (resolvedMode == LaunchMethod.ROOT && !isRooted()) {
+            return false
+        }
         val wasRunning = isServerRunning()
         if (wasRunning) {
             NightDogClient.markIntentionalStop()
             if (pauseNightDog && isNightDogEnabled()) {
                 runCatching { NightDogClient.setEnabled(false) }
             }
-            runCatching { Shizuku.exit() }
-            scope.launch {
-                delay(750L)
-                startServer(appCtx, mode)
+            runCatching { exitServer() }
+            if (resolvedMode == LaunchMethod.ADB) {
+                // Schedule a durable JobScheduler fallback immediately so the restart still runs
+                // after the old server exits even if a background BroadcastReceiver finishes or
+                // Android 12+ blocks startForegroundService() from the background.
+                val scheduled = scheduleAdbJob(appCtx, -1, true, RESTART_DELAY_MS)
+                lastAsyncOperation = scope.launch {
+                    delay(RESTART_DELAY_MS)
+                    if (!isServerRunning()) {
+                        startAdbWithFallback(appCtx)
+                    }
+                }
+                return scheduled
+            }
+            lastAsyncOperation = scope.launch {
+                delay(RESTART_DELAY_MS)
+                executeRootStart()
             }
             return true
         }
