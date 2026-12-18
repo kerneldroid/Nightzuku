@@ -102,6 +102,7 @@
     <!-- Application management -->
     <string name="app_management_select_all">Выбрать все</string>
     <string name="app_management_deselect_all">Снять выделение</string>
+    <string name="app_management_update_failed">Не удалось изменить разрешения: %1$d. Первый пакет: %2$s</string>
     <string name="app_management_dialog_adb_is_limited_title">Права adb ограничены</string>
     <string name="app_management_dialog_adb_is_limited_message"><![CDATA[Скорее всего, производитель устройства ограничил права adb.<p>Решение для вашей системы может быть в <b><a href=\"%1$s\">этом документе</a></b>.]]></string>
     <string name="app_management_item_summary_requires_root">* требует работы Nightzuku с root</string>

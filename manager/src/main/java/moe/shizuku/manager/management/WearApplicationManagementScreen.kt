@@ -25,17 +25,10 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ui.compose.WearScreenScaffold
 import moe.shizuku.manager.ui.compose.WearScreenTitle
 
-data class WearAppItem(
-    val label: String,
-    val packageName: String,
-    val uid: Int,
-    val granted: Boolean
-)
-
 @Composable
 fun WearApplicationManagementScreen(
-    apps: List<WearAppItem>,
-    onToggle: (WearAppItem) -> Unit
+    apps: List<AppRow>,
+    onToggle: (AppRow) -> Unit
 ) {
     val transformationSpec = rememberTransformationSpec()
     val grantedCount = apps.count { it.granted }
@@ -78,7 +71,7 @@ fun WearApplicationManagementScreen(
                     }
                 }
 
-                items(apps, key = { it.packageName }) { app ->
+                items(apps, key = { it.key }) { app ->
                     WearSwitchButton(
                         checked = app.granted,
                         onCheckedChange = { onToggle(app) },
@@ -88,7 +81,7 @@ fun WearApplicationManagementScreen(
                         transformation = SurfaceTransformation(transformationSpec),
                         label = {
                             WearText(
-                                text = app.label,
+                                text = app.title,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

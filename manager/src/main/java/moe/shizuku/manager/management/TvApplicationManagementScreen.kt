@@ -2,7 +2,6 @@
 
 package moe.shizuku.manager.management
 
-import android.content.pm.PackageInfo
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -27,20 +26,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 import androidx.tv.material3.Switch as TvSwitch
 import androidx.tv.material3.Text as TvText
-import kerneldroid.nightzuku.util.LabelSanitizer
 import moe.shizuku.manager.R
-import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.ui.compose.ShizukuIcon
 import moe.shizuku.manager.ui.compose.TvActionCard
 import moe.shizuku.manager.ui.compose.TvBackButton
@@ -50,33 +44,26 @@ import moe.shizuku.manager.ui.compose.TvShapes
 import moe.shizuku.manager.ui.compose.TvStaticCard
 import moe.shizuku.manager.ui.compose.TvStatusTag
 import moe.shizuku.manager.ui.compose.TvTwoPaneLayout
-import moe.shizuku.manager.utils.ShizukuSystemApis
-import moe.shizuku.manager.utils.UserHandleCompat
 
 @Composable
-fun TvApplicationManagementScreen(
-    packages: List<PackageInfo>,
-    tick: Int,
+internal fun TvApplicationManagementScreen(
+    apps: List<AppRow>,
+    loadIcon: LoadManagementIcon,
     onNavigateUp: () -> Unit,
-    onToggle: (PackageInfo) -> Unit,
+    onToggle: (AppRow) -> Unit,
     onSelectAll: (Boolean) -> Unit
 ) {
     val initialFocusRequester = remember { FocusRequester() }
-    val authorizedCount = remember(packages, tick) {
-        packages.count { pkg ->
-            val uid = pkg.applicationInfo?.uid ?: return@count false
-            AuthorizationManager.granted(pkg.packageName, uid)
-        }
-    }
+    val authorizedCount = remember(apps) { apps.count { it.granted } }
 
-    LaunchedEffect(packages.isEmpty()) {
+    LaunchedEffect(apps.isEmpty()) {
         runCatching { initialFocusRequester.requestFocus() }
     }
 
     TvTwoPaneLayout(
         title = stringResource(R.string.home_app_management_title),
-        subtitle = if (packages.isNotEmpty()) {
-            "${stringResource(R.string.tv_app_authorized)}: $authorizedCount / ${packages.size}"
+        subtitle = if (apps.isNotEmpty()) {
+            "${stringResource(R.string.tv_app_authorized)}: $authorizedCount / ${apps.size}"
         } else {
             null
         },
@@ -85,14 +72,14 @@ fun TvApplicationManagementScreen(
         sidebarContent = {
             TvBackButton(
                 onClick = onNavigateUp,
-                modifier = if (packages.isEmpty()) {
+                modifier = if (apps.isEmpty()) {
                     Modifier.focusRequester(initialFocusRequester)
                 } else {
                     Modifier
                 }
             )
 
-            if (packages.isNotEmpty()) {
+            if (apps.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 TvMenuButton(
                     icon = R.drawable.ic_server_ok_24dp,
@@ -107,7 +94,7 @@ fun TvApplicationManagementScreen(
             }
         }
     ) {
-        if (packages.isEmpty()) {
+        if (apps.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -162,25 +149,25 @@ fun TvApplicationManagementScreen(
                     ) {
                         TvSectionHeader(text = stringResource(R.string.home_app_management_title))
                         TvStatusTag(
-                            label = "$authorizedCount / ${packages.size}",
+                            label = "$authorizedCount / ${apps.size}",
                             accent = authorizedCount > 0
                         )
                     }
                 }
 
                 itemsIndexed(
-                    items = packages,
-                    key = { _, pkg -> "${pkg.packageName}:${pkg.applicationInfo?.uid ?: 0}" }
-                ) { index, pkg ->
+                    items = apps,
+                    key = { _, row -> row.key }
+                ) { index, row ->
                     TvAppRow(
-                        packageInfo = pkg,
-                        tick = tick,
+                        app = row,
+                        loadIcon = loadIcon,
                         modifier = if (index == 0) {
                             Modifier.focusRequester(initialFocusRequester)
                         } else {
                             Modifier
                         },
-                        onClick = { onToggle(pkg) }
+                        onClick = { onToggle(row) }
                     )
                 }
             }
@@ -190,38 +177,12 @@ fun TvApplicationManagementScreen(
 
 @Composable
 private fun TvAppRow(
-    packageInfo: PackageInfo,
-    tick: Int,
+    app: AppRow,
+    loadIcon: LoadManagementIcon,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val context = LocalContext.current
-    val pm = context.packageManager
-    val applicationInfo = packageInfo.applicationInfo ?: return
-    val uid = applicationInfo.uid
-    val packageName = packageInfo.packageName
-    val granted = remember(packageName, uid, tick) {
-        AuthorizationManager.granted(packageName, uid)
-    }
-    val userId = UserHandleCompat.getUserId(uid)
-    val title = remember(packageName, userId) {
-        val rawLabel = try {
-            applicationInfo.loadLabel(pm)
-        } catch (_: Exception) {
-            packageName
-        }
-        val label = LabelSanitizer.sanitize(rawLabel, packageName)
-        if (userId != UserHandleCompat.myUserId()) {
-            val userInfo = ShizukuSystemApis.getUserInfo(userId)
-            "$label - ${userInfo.name} ($userId)"
-        } else {
-            label
-        }
-    }
-    val icon = remember(packageName) {
-        applicationInfo.loadIcon(pm).toBitmap(width = 88, height = 88).asImageBitmap()
-    }
-
+    val granted = app.granted
     TvActionCard(
         onClick = onClick,
         modifier = modifier,
@@ -235,26 +196,24 @@ private fun TvAppRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Image(
-                bitmap = icon,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(TvShapes.IconBox)
-            )
+            Box(modifier = Modifier.size(40.dp).clip(TvShapes.IconBox)) {
+                managementIcon(app, loadIcon)?.let {
+                    Image(bitmap = it, contentDescription = null, modifier = Modifier.fillMaxSize())
+                }
+            }
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 TvText(
-                    text = title,
+                    text = app.title,
                     style = TvMaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 TvText(
-                    text = packageName,
+                    text = app.packageName,
                     style = TvMaterialTheme.typography.bodySmall,
                     color = TvMaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

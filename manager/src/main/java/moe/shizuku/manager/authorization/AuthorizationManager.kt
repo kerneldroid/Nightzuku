@@ -52,12 +52,10 @@ object AuthorizationManager {
         return getApplications(-1)
     }
 
-    fun granted(packageName: String, uid: Int): Boolean {
-        if ((Shizuku.getFlagsForUid(uid, MASK_PERMISSION) and FLAG_ALLOWED) == FLAG_ALLOWED) {
-            return true
-        }
-        return isOneTime(uid)
-    }
+    internal fun hasAllowedFlag(uid: Int): Boolean =
+        (Shizuku.getFlagsForUid(uid, MASK_PERMISSION) and FLAG_ALLOWED) == FLAG_ALLOWED
+
+    fun granted(packageName: String, uid: Int): Boolean = hasAllowedFlag(uid) || isOneTime(uid)
 
     fun grant(packageName: String, uid: Int) {
         Shizuku.updateFlagsForUid(uid, MASK_PERMISSION, FLAG_ALLOWED)
@@ -67,18 +65,22 @@ object AuthorizationManager {
         Shizuku.updateFlagsForUid(uid, MASK_PERMISSION, 0)
     }
 
-    fun isOneTime(uid: Int): Boolean {
-        val binder = Shizuku.getBinder() ?: return false
+    fun isOneTime(uid: Int): Boolean = isOneTimeOrNull(uid) ?: false
+
+    internal fun isOneTimeOrNull(uid: Int): Boolean? {
+        val binder = Shizuku.getBinder() ?: return null
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         return try {
             data.writeInterfaceToken(ShizukuApiConstants.BINDER_DESCRIPTOR)
             data.writeInt(uid)
-            binder.transact(ServerConstants.BINDER_TRANSACTION_isOneTimeGrant, data, reply, 0)
+            if (!binder.transact(ServerConstants.BINDER_TRANSACTION_isOneTimeGrant, data, reply, 0)) {
+                return false
+            }
             reply.readException()
             reply.readInt() != 0
-        } catch (_: Throwable) {
-            false
+        } catch (_: Exception) {
+            null
         } finally {
             reply.recycle()
             data.recycle()
@@ -117,18 +119,22 @@ object AuthorizationManager {
         }
     }
 
-    fun getAccessTimerRemaining(uid: Int): Long {
-        val binder = Shizuku.getBinder() ?: return 0L
+    fun getAccessTimerRemaining(uid: Int): Long = getAccessTimerRemainingOrNull(uid) ?: 0L
+
+    internal fun getAccessTimerRemainingOrNull(uid: Int): Long? {
+        val binder = Shizuku.getBinder() ?: return null
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         return try {
             data.writeInterfaceToken(ShizukuApiConstants.BINDER_DESCRIPTOR)
             data.writeInt(uid)
-            binder.transact(ServerConstants.BINDER_TRANSACTION_getAccessTimerRemaining, data, reply, 0)
+            if (!binder.transact(ServerConstants.BINDER_TRANSACTION_getAccessTimerRemaining, data, reply, 0)) {
+                return 0L
+            }
             reply.readException()
             reply.readLong()
-        } catch (_: Throwable) {
-            0L
+        } catch (_: Exception) {
+            null
         } finally {
             reply.recycle()
             data.recycle()

@@ -5,10 +5,6 @@
 
 package moe.shizuku.manager.management
 
-import moe.shizuku.manager.utils.Logger.LOGGER
-
-import kotlinx.coroutines.CancellationException
-
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
@@ -72,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -79,10 +76,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.pm.PermissionInfoCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kerneldroid.nightzuku.api.NightProtocol
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -99,6 +101,7 @@ import moe.shizuku.manager.ui.compose.SettingsSectionHeader
 import moe.shizuku.manager.ui.compose.SettingsSwitchItem
 import moe.shizuku.manager.ui.compose.ShizukuIcon
 import moe.shizuku.manager.ui.compose.ShizukuLazyScaffold
+import moe.shizuku.manager.utils.Logger.LOGGER
 import moe.shizuku.manager.utils.ShizukuSystemApis
 import moe.shizuku.manager.utils.UserHandleCompat
 import rikka.shizuku.Shizuku
@@ -106,6 +109,7 @@ import rikka.shizuku.Shizuku
 @Composable
 internal fun PhoneApplicationManagementContent(
     rows: List<AppRow>?,
+    loadIcon: LoadManagementIcon,
     onNavigateUp: () -> Unit,
     onToggle: (AppRow) -> Unit,
     onSetAll: (Boolean) -> Unit,
@@ -113,7 +117,7 @@ internal fun PhoneApplicationManagementContent(
     onAdbLimited: () -> Unit
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var searchActive by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
     var activeControlKey by rememberSaveable { mutableStateOf<String?>(null) }
     val activeControlRow = remember(rows, activeControlKey) {
         activeControlKey?.let { key -> rows?.firstOrNull { it.key == key } }
@@ -146,6 +150,7 @@ internal fun PhoneApplicationManagementContent(
         if (routeKey != null && targetRow != null) {
             DeepAppControlScreen(
                 row = targetRow,
+                loadIcon = loadIcon,
                 onBack = {
                     activeControlKey = null
                     onRefreshGranted()
@@ -168,11 +173,8 @@ internal fun PhoneApplicationManagementContent(
                     }
                 }
             }
-            val nativeRows = remember(filteredRows) {
-                filteredRows?.filter { it.isNativeWire }.orEmpty()
-            }
-            val legacyRows = remember(filteredRows) {
-                filteredRows?.filter { !it.isNativeWire }.orEmpty()
+            val (nativeRows, legacyRows) = remember(filteredRows) {
+                filteredRows.orEmpty().partition { it.isNativeWire }
             }
 
             ShizukuLazyScaffold(
@@ -245,7 +247,7 @@ internal fun PhoneApplicationManagementContent(
                                         SearchBarDefaults.InputField(
                                             query = searchQuery,
                                             onQueryChange = { searchQuery = it },
-                                            onSearch = { searchActive = false },
+                                            onSearch = { focus.clearFocus() },
                                             expanded = false,
                                             onExpandedChange = { },
                                             placeholder = {
@@ -303,6 +305,7 @@ internal fun PhoneApplicationManagementContent(
                                     index = index,
                                     count = nativeRows.size,
                                     row = row,
+                                    loadIcon = loadIcon,
                                     onToggle = onToggle,
                                     onOpenDetails = { activeControlKey = row.key }
                                 )
@@ -327,6 +330,7 @@ internal fun PhoneApplicationManagementContent(
                                     index = index,
                                     count = legacyRows.size,
                                     row = row,
+                                    loadIcon = loadIcon,
                                     onToggle = onToggle,
                                     onOpenDetails = { activeControlKey = row.key }
                                 )
@@ -344,6 +348,7 @@ internal fun AppPermissionRow(
     index: Int,
     count: Int,
     row: AppRow,
+    loadIcon: LoadManagementIcon,
     onToggle: (AppRow) -> Unit,
     onOpenDetails: () -> Unit
 ) {
@@ -371,7 +376,7 @@ internal fun AppPermissionRow(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHighest
                 ) {
-                    row.icon?.let { icon ->
+                    managementIcon(row, loadIcon)?.let { icon ->
                         Image(bitmap = icon, contentDescription = null)
                     }
                 }
@@ -470,6 +475,7 @@ private fun AppStatusLabel(
 @Composable
 internal fun DeepAppControlScreen(
     row: AppRow,
+    loadIcon: LoadManagementIcon,
     onBack: () -> Unit,
     onAdbLimited: () -> Unit,
     onStateMutated: () -> Unit
@@ -479,7 +485,7 @@ internal fun DeepAppControlScreen(
     val scope = rememberCoroutineScope()
     val userId = remember(row.uid) { UserHandleCompat.getUserId(row.uid) }
     var refreshTick by remember { mutableIntStateOf(0) }
-    var snapshot by remember {
+    var snapshot by remember(row.key) {
         mutableStateOf(
             AppControlSnapshot(
                 uid = row.uid,
@@ -494,48 +500,36 @@ internal fun DeepAppControlScreen(
         )
     }
 
-    val packageInfo = remember(row.packageName, userId) {
-        runCatching {
-            ShizukuSystemApis.getPackageInfo(
-                row.packageName,
-                (PackageManager.GET_PERMISSIONS or PackageManager.GET_META_DATA).toLong(),
-                userId
-            ) ?: pm.getPackageInfo(
-                row.packageName,
-                PackageManager.GET_PERMISSIONS or PackageManager.GET_META_DATA
-            )
-        }.getOrNull()
-    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var metadata by remember(row.key) { mutableStateOf<AppMetadata?>(null) }
+    var runtimePermissionStates by remember(row.key) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    val runtimePermissions = metadata?.permissions.orEmpty()
 
-    val runtimePermissions = remember(packageInfo) {
-        packageInfo?.requestedPermissions.orEmpty().mapNotNull { permission ->
-            val info = runCatching { pm.getPermissionInfo(permission, 0) }.getOrNull()
-                ?: return@mapNotNull null
-            val base = info.protectionLevel and 0xf
-            if (base != PermissionInfo.PROTECTION_DANGEROUS) return@mapNotNull null
-            permission to info.loadLabel(pm).toString()
-        }
-    }
-
-    var runtimePermissionStates by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
-
-    LaunchedEffect(row.uid, row.packageName, refreshTick) {
-        while (true) {
-            val freshSnapshot = withContext(Dispatchers.IO) {
-                AuthorizationManager.getAppControlInfo(row.packageName, row.uid)
+    LaunchedEffect(lifecycle, row.key, refreshTick) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val details = metadata ?: withContext(Dispatchers.IO) {
+                readAppMetadata(pm, row.packageName, userId)
             }
-            snapshot = freshSnapshot
-            val permStates = withContext(Dispatchers.IO) {
-                runtimePermissions.associate { (perm, _) ->
-                    val granted = runCatching {
-                        ShizukuSystemApis.checkPermission(perm, row.packageName, userId) ==
-                            PackageManager.PERMISSION_GRANTED
-                    }.getOrDefault(false)
-                    perm to granted
+            while (true) {
+                val previous = runtimePermissionStates
+                val (fresh, states) = withContext(Dispatchers.IO) {
+                    val info = AuthorizationManager.getAppControlInfo(row.packageName, row.uid)
+                    val grants = details.permissions.associate { (name, _) ->
+                        val granted = try {
+                            ShizukuSystemApis.checkPermission(name, row.packageName, userId) ==
+                                PackageManager.PERMISSION_GRANTED
+                        } catch (_: Exception) {
+                            previous[name] ?: false
+                        }
+                        name to granted
+                    }
+                    info to grants
                 }
+                snapshot = fresh
+                metadata = details
+                runtimePermissionStates = states
+                delay(1000L)
             }
-            runtimePermissionStates = permStates
-            delay(1000L)
         }
     }
 
@@ -578,7 +572,6 @@ internal fun DeepAppControlScreen(
         onNavigateUp = onBack,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Expressive App Identity Header
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -598,7 +591,7 @@ internal fun DeepAppControlScreen(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHighest
                         ) {
-                            row.icon?.let { icon ->
+                            managementIcon(row, loadIcon)?.let { icon ->
                                 Image(
                                     bitmap = icon,
                                     contentDescription = null,
@@ -638,7 +631,7 @@ internal fun DeepAppControlScreen(
                             onClick = {},
                             label = { Text("UID ${row.uid}") }
                         )
-                        packageInfo?.versionName?.takeIf { it.isNotBlank() }?.let { ver ->
+                        metadata?.versionName?.takeIf { it.isNotBlank() }?.let { ver ->
                             AssistChip(
                                 onClick = {},
                                 label = { Text("v$ver") }
@@ -649,7 +642,6 @@ internal fun DeepAppControlScreen(
             }
         }
 
-        // 2. Session-Only Access & Auto-Revoke Timer
         item {
             SettingsSection(title = stringResource(R.string.app_control_session_section)) {
                 SettingsSwitchItem(
@@ -750,7 +742,6 @@ internal fun DeepAppControlScreen(
             }
         }
 
-        // 3. Fine-Grained Nightzuku Capabilities
         item {
             val caps = snapshot.capabilities
             SettingsSection(title = stringResource(R.string.app_control_capabilities_section)) {
@@ -793,7 +784,6 @@ internal fun DeepAppControlScreen(
             }
         }
 
-        // 4. Runtime Permissions Manager
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -840,7 +830,9 @@ internal fun DeepAppControlScreen(
                     }
                 }
 
-                if (runtimePermissions.isEmpty()) {
+                if (metadata == null) {
+                    LoadingIndicator(Modifier.size(36.dp))
+                } else if (runtimePermissions.isEmpty()) {
                     SettingsItem(
                         index = 0,
                         count = 1,
@@ -873,7 +865,6 @@ internal fun DeepAppControlScreen(
             }
         }
 
-        // 5. Process & Security Diagnostics
         item {
             val hasSigner = snapshot.signerSha256.isNotBlank()
             val diagCount = if (hasSigner) 4 else 3
@@ -976,6 +967,29 @@ internal fun DeepAppControlScreen(
             }
         }
     }
+}
+
+private data class AppMetadata(val versionName: String?, val permissions: List<Pair<String, String>>)
+
+private fun readAppMetadata(pm: PackageManager, packageName: String, userId: Int): AppMetadata {
+    val flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_META_DATA
+    val info = try {
+        ShizukuSystemApis.getPackageInfo(packageName, flags.toLong(), userId)
+            ?: if (userId == UserHandleCompat.myUserId()) pm.getPackageInfo(packageName, flags) else null
+    } catch (_: Exception) {
+        null
+    }
+    val permissions = info?.requestedPermissions.orEmpty().mapNotNull { name ->
+        try {
+            val permission = pm.getPermissionInfo(name, 0)
+            val base = PermissionInfoCompat.getProtection(permission)
+            if (base != PermissionInfo.PROTECTION_DANGEROUS) return@mapNotNull null
+            name to permission.loadLabel(pm).toString()
+        } catch (_: Exception) {
+            null
+        }
+    }
+    return AppMetadata(info?.versionName, permissions)
 }
 
 private fun formatDurationShort(durationMs: Long): String {

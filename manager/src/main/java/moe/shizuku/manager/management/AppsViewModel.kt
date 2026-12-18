@@ -1,25 +1,20 @@
 package moe.shizuku.manager.management
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.util.Log
-import android.util.LruCache
 import androidx.activity.ComponentActivity
 import androidx.annotation.MainThread
-import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -42,42 +37,19 @@ import rikka.shizuku.server.ClientRouting
 @MainThread
 fun ComponentActivity.appsViewModel() = viewModels { AppsViewModel(this) }
 
-/**
- * Everything a row of the app list needs, resolved off the main thread.
- * The UI only renders it; it never talks to Shizuku or PackageManager.
- */
-@Immutable
-data class AppRow(
-    val packageName: String,
-    val uid: Int,
-    val title: String,
-    val icon: ImageBitmap?,
-    val requiresRoot: Boolean,
-    val granted: Boolean,
-    val isNativeWire: Boolean = false,
-    val isOneTime: Boolean = false,
-    val timerRemainingMs: Long = 0L
-) {
-    val key: String = keyOf(uid, packageName)
-
-    companion object {
-        fun keyOf(uid: Int, packageName: String) = "$uid:$packageName"
-    }
-}
-
 class AppsViewModel(context: Context) : ViewModel() {
 
     private val appContext = context.applicationContext
 
-    private val _packages = MutableLiveData<Resource<List<PackageInfo>>>()
-    val packages = _packages as LiveData<Resource<List<PackageInfo>>>
-
     private val _grantedCount = MutableLiveData<Resource<Int>>()
-    val grantedCount = _grantedCount as LiveData<Resource<Int>>
+    val grantedCount: LiveData<Resource<Int>> = _grantedCount
+
+    private val _updateFailures = MutableSharedFlow<List<String>>(extraBufferCapacity = 1)
+    val updateFailures = _updateFailures.asSharedFlow()
 
     private val _rows = MutableStateFlow<List<AppRow>?>(null)
 
-    /** `null` while loading. Only filled when [load] is called with `buildRows = true`. */
+    /** Null until the first list snapshot arrives. */
     val rows: StateFlow<List<AppRow>?> = _rows.asStateFlow()
 
     private val _adbLimited = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -88,158 +60,150 @@ class AppsViewModel(context: Context) : ViewModel() {
     private val loadMutex = Mutex()
     private val mutationMutex = Mutex()
 
-    // Main thread only. A refresh that overlaps a grant/revoke may have read the old
-    // server state, so its result is dropped instead of undoing the optimistic update.
-    private var inFlight = 0
-    private var epoch = 0
+    private val gate = RefreshGate()
+    private var mode = AppListMode.COUNT
+    private var iconSources: Map<AppIconRevision, ApplicationInfo> = emptyMap()
 
-    private data class UidStatus(
-        val granted: Boolean,
-        val isOneTime: Boolean,
-        val timerRemainingMs: Long
-    )
-
-    private class Loaded(
-        val packages: List<PackageInfo>,
-        val statusByUid: Map<Int, UidStatus>,
-        val rows: List<AppRow>?,
-    )
-
-    fun load(onlyCount: Boolean = false, buildRows: Boolean = false) {
+    internal fun load(mode: AppListMode = AppListMode.COUNT) {
         viewModelScope.launch {
-            loadMutex.withLock { doLoad(onlyCount, buildRows) }
+            loadMutex.withLock {
+                if (mode != AppListMode.COUNT && mode == this@AppsViewModel.mode && _rows.value != null) {
+                    return@withLock
+                }
+                this@AppsViewModel.mode = mode
+                doLoad(mode)
+            }
         }
     }
 
-    private suspend fun doLoad(onlyCount: Boolean, buildRows: Boolean) {
+    // Use the legacy defaults only when there is no previous state to preserve.
+    private fun AppListMode.status(uid: Int, initial: Boolean = false) = readStatus(
+        uid,
+        allowed = AuthorizationManager::hasAllowedFlag,
+        oneTime = {
+            if (initial) AuthorizationManager.isOneTime(it) else AuthorizationManager.isOneTimeOrNull(it)
+        },
+        remaining = {
+            if (initial) AuthorizationManager.getAccessTimerRemaining(it)
+            else AuthorizationManager.getAccessTimerRemainingOrNull(it)
+        }
+    )
+
+    private class Loaded(
+        val icons: Map<AppIconRevision, ApplicationInfo>,
+        val rows: List<AppRow>?,
+        val count: Int
+    )
+
+    private suspend fun doLoad(mode: AppListMode) {
         try {
             val pm = appContext.packageManager
             val loaded = withContext(Dispatchers.IO) {
-                val list = AuthorizationManager.getPackages().filter { it.applicationInfo != null }
-                val statusByUid = HashMap<Int, UidStatus>()
-                for (pi in list) {
-                    val uid = pi.applicationInfo!!.uid
-                    if (uid !in statusByUid) {
-                        val oneTime = AuthorizationManager.isOneTime(uid)
-                        val granted = AuthorizationManager.granted(pi.packageName, uid) || oneTime
-                        val timerMs = if ( !onlyCount && buildRows ) {
-                            AuthorizationManager.getAccessTimerRemaining(uid)
-                        } else {
-                            0L
-                        }
-                        statusByUid[uid] = UidStatus(granted, oneTime, timerMs)
-                    }
+                val packages = AuthorizationManager.getPackages().filter { it.applicationInfo != null }
+                val statuses = packages.statusesByUid({ it.applicationInfo!!.uid }) { uid ->
+                    mode.status(uid, initial = true)
                 }
-                val rows = if (!onlyCount && buildRows) {
-                    list.map {
-                        val status = statusByUid.getValue(it.applicationInfo!!.uid)
-                        buildRow(pm, it, status)
-                    }
-                } else {
-                    null
+                val count = packages.count { statuses[it.applicationInfo!!.uid]?.granted == true }
+                val profiles = mutableMapOf<Int, String?>()
+                val rows = if (mode == AppListMode.COUNT) null else packages.map { pi ->
+                    val status = checkNotNull(statuses[pi.applicationInfo!!.uid])
+                    buildRow(pm, pi, status, mode, profiles)
                 }
-                Loaded(list, statusByUid, rows)
+                Loaded(if (mode.needsIcons) iconSourcesOf(packages) else emptyMap(), rows, count)
             }
-
-            val count = loaded.packages.count { loaded.statusByUid[it.applicationInfo!!.uid]?.granted == true }
-            if (!onlyCount) _packages.value = Resource.success(loaded.packages)
-            if (loaded.rows != null) _rows.value = loaded.rows
-            _grantedCount.value = Resource.success(count)
-
-            if (loaded.rows != null) loadMissingIcons(pm, loaded.packages)
+            iconSources = loaded.icons
+            _rows.value = loaded.rows
+            _grantedCount.value = Resource.success(loaded.count)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
-            _packages.value = Resource.error(e, null)
+        } catch (e: Exception) {
             _grantedCount.value = Resource.error(e, 0)
         }
     }
 
-    /** Re-reads the permission of every row from the server. Call from the main thread. */
-    suspend fun refreshGranted() {
-        val snapshot = _rows.value ?: return
-        if (inFlight > 0) return
-        val startEpoch = epoch
-
-        val fresh = withContext(Dispatchers.IO) {
-            snapshot.distinctBy { it.uid }.mapNotNull { row ->
-                try {
-                    val oneTime = AuthorizationManager.isOneTime(row.uid)
-                    val granted = AuthorizationManager.granted(row.packageName, row.uid) || oneTime
-                    val timerMs = AuthorizationManager.getAccessTimerRemaining(row.uid)
-                    row.uid to UidStatus(granted, oneTime, timerMs)
-                } catch (_: Throwable) {
-                    null
-                }
-            }.toMap()
-        }
-
-        if (epoch != startEpoch || inFlight > 0) return
-        _rows.update { rows ->
-            rows?.map { row ->
-                val status = fresh[row.uid]
-                if (status != null &&
-                    (status.granted != row.granted ||
-                        status.isOneTime != row.isOneTime ||
-                        status.timerRemainingMs != row.timerRemainingMs)
-                ) {
-                    row.copy(
-                        granted = status.granted,
-                        isOneTime = status.isOneTime,
-                        timerRemainingMs = status.timerRemainingMs
-                    )
-                } else {
-                    row
-                }
+    @MainThread
+    internal suspend fun refreshIconSources(changedPackage: String? = null) {
+        loadMutex.withLock {
+            val current = _rows.value ?: return
+            if (!mode.needsIcons) return
+            if (changedPackage != null) {
+                ManagementIconLoader.invalidatePackage(changedPackage)
+                if (current.none { it.packageName == changedPackage }) return
             }
-        }
-        publishCount()
-    }
 
-    /** Flips the switch immediately; the server call runs in the background and is rolled back on failure. */
-    fun toggle(uid: Int, packageName: String) {
-        val current = _rows.value?.firstOrNull { it.uid == uid && it.packageName == packageName } ?: return
-        val target = !current.granted
-
-        setGrantedLocally(uid, target)
-        beginMutation()
-        viewModelScope.launch {
-            try {
-                mutationMutex.withLock {
-                    withContext(Dispatchers.IO) {
-                        if (target) {
-                            AuthorizationManager.grant(packageName, uid)
-                        } else {
-                            AuthorizationManager.revoke(packageName, uid)
-                        }
-                    }
-                }
+            val refreshed = try {
+                withContext(Dispatchers.IO) { iconSourcesOf(AuthorizationManager.getPackages()) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {
-                Log.w(TAG, "Failed to ${if (target) "grant" else "revoke"} $packageName", e)
-                setGrantedLocally(uid, !target)
-                if (e is SecurityException) notifyAdbLimitedIfNeeded()
-            } finally {
-                endMutation()
+            } catch (_: Exception) {
+                return
             }
-            // Confirm the server state immediately; external permission prompts can change
-            // other rows while this screen is open.
-            refreshGranted()
+            val revisions = refreshed.keys.associateBy { AppRow.keyOf(it.uid, it.packageName) }
+
+            // Update icon metadata on the current rows without touching concurrent grant edits.
+            iconSources = refreshed
+            _rows.update { it?.withIconRevisions(revisions) }
         }
     }
 
-    fun setAll(granted: Boolean) {
-        val targets = _rows.value?.distinctBy { it.uid } ?: return
+    @MainThread
+    internal suspend fun loadIcon(revision: AppIconRevision, configuration: Configuration): ImageBitmap? {
+        val application = iconSources[revision] ?: return null
+        return ManagementIconLoader.load(appContext, revision, configuration, application)
+    }
 
-        _rows.update { rows ->
-            rows?.map { if (it.granted != granted) it.copy(granted = granted, isOneTime = false) else it }
+    private fun iconSourcesOf(packages: List<PackageInfo>): Map<AppIconRevision, ApplicationInfo> =
+        buildMap {
+            for (info in packages) {
+                val application = info.applicationInfo ?: continue
+                put(info.iconRevision(application), application)
+            }
         }
+
+    @MainThread
+    suspend fun refreshGranted() {
+        val snapshot = _rows.value ?: return
+        val token = gate.startRead() ?: return
+        val currentMode = mode
+        val fresh = withContext(Dispatchers.IO) {
+            snapshot.statusesByUid(AppRow::uid) { uid ->
+                try {
+                    currentMode.status(uid)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+
+        if (!gate.canPublish(token)) return
+        _rows.update { it?.withStatuses(fresh) }
         publishCount()
-        beginMutation()
+    }
+
+    @MainThread
+    fun toggle(uid: Int, packageName: String) {
+        val current = _rows.value?.firstOrNull { it.uid == uid && it.packageName == packageName } ?: return
+        updateGrants(listOf(current), !current.granted)
+    }
+
+    @MainThread
+    fun setAll(granted: Boolean) {
+        val targets = _rows.value?.distinctBy(AppRow::uid) ?: return
+        updateGrants(targets, granted)
+    }
+
+    private fun updateGrants(targets: List<AppRow>, granted: Boolean) {
+        val optimistic = gate.beginMutation(targets, granted)
+        _rows.update { it?.withStatuses(optimistic) }
+        publishCount()
         viewModelScope.launch {
-            try {
-                mutationMutex.withLock {
+            val succeeded = mutableSetOf<Int>()
+            val failures = mutableListOf<String>()
+            var restricted = false
+            mutationMutex.withLock {
+                try {
                     withContext(Dispatchers.IO) {
                         for (row in targets) {
                             try {
@@ -248,48 +212,28 @@ class AppsViewModel(context: Context) : ViewModel() {
                                 } else {
                                     AuthorizationManager.revoke(row.packageName, row.uid)
                                 }
-                            } catch (e: SecurityException) {
-                                Log.w(TAG, "SecurityException updating ${row.packageName}", e)
+                                succeeded += row.uid
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Failed to update ${row.packageName}", e)
+                                if (e is SecurityException) restricted = true
+                                failures += row.packageName
                             }
                         }
                     }
+                } finally {
+                    val confirmed = gate.endMutation(targets, granted, succeeded)
+                    _rows.update { it?.withStatuses(confirmed) }
+                    publishCount()
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                Log.w(TAG, "Failed to ${if (granted) "grant" else "revoke"} all", e)
-            } finally {
-                endMutation()
+            }
+            val shown = restricted && targets.size == 1 && notifyAdbLimitedIfNeeded()
+            if (!shown && failures.isNotEmpty()) {
+                _updateFailures.tryEmit(failures)
             }
             refreshGranted()
         }
-    }
-
-    private fun beginMutation() {
-        inFlight++
-        epoch++
-    }
-
-    private fun endMutation() {
-        inFlight--
-        epoch++
-    }
-
-    private fun setGrantedLocally(uid: Int, granted: Boolean) {
-        _rows.update { rows ->
-            rows?.map {
-                if (it.uid == uid && (it.granted != granted || !granted)) {
-                    it.copy(
-                        granted = granted,
-                        isOneTime = if (!granted) false else it.isOneTime,
-                        timerRemainingMs = if (!granted) 0L else it.timerRemainingMs
-                    )
-                } else {
-                    it
-                }
-            }
-        }
-        publishCount()
     }
 
     private fun publishCount() {
@@ -300,41 +244,51 @@ class AppsViewModel(context: Context) : ViewModel() {
         }
     }
 
-    private suspend fun notifyAdbLimitedIfNeeded() {
+    private suspend fun notifyAdbLimitedIfNeeded(): Boolean {
         val serverUid = withContext(Dispatchers.IO) {
             try {
                 Shizuku.getUid()
             } catch (_: Throwable) {
                 null
             }
-        } ?: return
-        if (serverUid != 0) _adbLimited.tryEmit(Unit)
+        } ?: return false
+        return serverUid != 0 && _adbLimited.tryEmit(Unit)
     }
 
-    private fun buildRow(pm: PackageManager, pi: PackageInfo, status: UidStatus): AppRow {
+    private fun buildRow(
+        pm: PackageManager,
+        pi: PackageInfo,
+        status: UidStatus,
+        mode: AppListMode,
+        profiles: MutableMap<Int, String?>
+    ): AppRow {
         val ai = pi.applicationInfo!!
-        val userId = UserHandleCompat.getUserId(ai.uid)
         val label = try {
-            ai.loadLabel(pm).toString()
-        } catch (_: Throwable) {
-            pi.packageName
+            ai.loadLabel(pm)
+        } catch (_: Exception) {
+            null
         }
-        val title = if (userId != UserHandleCompat.myUserId()) {
-            val userName = try {
-                ShizukuSystemApis.getUserInfo(userId).name
-            } catch (_: Throwable) {
-                null
+        val title = appTitle(
+            label,
+            pi.packageName,
+            UserHandleCompat.getUserId(ai.uid),
+            UserHandleCompat.myUserId()
+        ) { id ->
+            if (id !in profiles) {
+                profiles[id] = try {
+                    ShizukuSystemApis.getUserInfo(id).name
+                } catch (_: Exception) {
+                    null
+                }
             }
-            if (userName != null) "$label - $userName ($userId)" else "$label ($userId)"
-        } else {
-            label
+            profiles[id]
         }
-        val isNativeWire = ClientRouting.route(pi) == ClientRouting.Wire.NIGHTZUKU
+        val isNativeWire = mode == AppListMode.PHONE && ClientRouting.route(pi) == ClientRouting.Wire.NIGHTZUKU
         return AppRow(
             packageName = pi.packageName,
             uid = ai.uid,
             title = title,
-            icon = iconCache.get(iconKey(pi)),
+            iconRevision = if (mode.needsIcons) pi.iconRevision(ai) else null,
             requiresRoot = ai.metaData?.getBoolean("moe.shizuku.client.V3_REQUIRES_ROOT") == true,
             granted = status.granted,
             isNativeWire = isNativeWire,
@@ -343,48 +297,7 @@ class AppsViewModel(context: Context) : ViewModel() {
         )
     }
 
-    private suspend fun loadMissingIcons(pm: PackageManager, packages: List<PackageInfo>) {
-        val missing = packages.filter { iconCache.get(iconKey(it)) == null }
-        for (chunk in missing.chunked(ICON_CHUNK)) {
-            val decoded = coroutineScope {
-                chunk.map { pi ->
-                    async(Dispatchers.Default) {
-                        decodeIcon(pm, pi)?.let { AppRow.keyOf(pi.applicationInfo!!.uid, pi.packageName) to it }
-                    }
-                }.awaitAll()
-            }.filterNotNull().toMap()
-
-            if (decoded.isNotEmpty()) {
-                _rows.update { rows ->
-                    rows?.map { row -> decoded[row.key]?.let { row.copy(icon = it) } ?: row }
-                }
-            }
-        }
-    }
-
-    private fun decodeIcon(pm: PackageManager, pi: PackageInfo): ImageBitmap? {
-        return try {
-            val bitmap = pi.applicationInfo!!.loadIcon(pm)
-                .toBitmap(width = ICON_PX, height = ICON_PX)
-                .asImageBitmap()
-            iconCache.put(iconKey(pi), bitmap)
-            bitmap
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun iconKey(pi: PackageInfo): String {
-        val ai = pi.applicationInfo!!
-        return "${ai.uid}:${pi.packageName}:${ai.sourceDir}"
-    }
-
     private companion object {
         const val TAG = "AppsViewModel"
-        const val ICON_PX = 96
-        const val ICON_CHUNK = 6
-
-        // Process-wide, so reopening the screen does not decode every icon again.
-        val iconCache = LruCache<String, ImageBitmap>(512)
     }
 }

@@ -102,6 +102,7 @@
     <!-- Application management -->
     <string name="app_management_select_all">Вибрати все</string>
     <string name="app_management_deselect_all">Скасувати вибір</string>
+    <string name="app_management_update_failed">Не вдалося змінити дозволи: %1$d. Перший пакет: %2$s</string>
     <string name="app_management_dialog_adb_is_limited_title">Дозвіл adb обмежено</string>
     <string name="app_management_dialog_adb_is_limited_message"><![CDATA[Цілком імовірно, що виробник вашого пристрою обмежує дозвіл adb.<p>Можливе рішення для вашої системи наведено в <b><a href=\"%1$s\">цьому документі</a></b>.]]></string>
     <string name="app_management_item_summary_requires_root">* потребує запуску Nightzuku з root-правами</string>

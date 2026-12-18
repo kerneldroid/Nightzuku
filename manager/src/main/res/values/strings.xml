@@ -91,7 +91,7 @@
         <item quantity="other"><![CDATA[Authorized %d applications]]></item>
     </plurals>
     <string name="home_app_management_view_authorized_apps"><![CDATA[Tap to manage authorized apps]]></string>
-    <string name="home_app_management_empty">Apps that has requested or declared Nightzuku will show here.</string>
+    <string name="home_app_management_empty">Apps that request or declare Nightzuku access appear here.</string>
 
     <!-- Home - Learn more -->
     <string name="home_learn_more_title">Learn Nightzuku</string>
@@ -110,6 +110,7 @@
     <!-- Application management -->
     <string name="app_management_select_all">Select all</string>
     <string name="app_management_deselect_all">Deselect all</string>
+    <string name="app_management_update_failed">Failed permission updates: %1$d. First package: %2$s</string>
     <string name="app_management_dialog_adb_is_limited_title">The permission of adb is limited</string>
     <string name="app_management_dialog_adb_is_limited_message"><![CDATA[It\'s highly possible that your device manufacturer limits the permission of adb.<p>There may be a solution for your system in <b><a href=\"%1$s\">this document</a></b>.]]></string>
     <string name="app_management_item_summary_requires_root">* requires Nightzuku runs with root</string>

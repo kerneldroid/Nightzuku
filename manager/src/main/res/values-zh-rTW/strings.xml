@@ -100,6 +100,7 @@
     <string name="home_adb_is_limited_description">您的裝置廠商限製了 adb 權限，使用 Nightzuku 的應用程式將無法正常工作。\n\n通常可以通過調整“開發人員選項”中的部分設定來解除限製，請閱讀說明文件了解詳情。\n\n操作完成後可能需要重啟 Nightzuku 才能生效。</string>
     <string name="app_management_select_all">全選</string>
     <string name="app_management_deselect_all">取消全選</string>
+    <string name="app_management_update_failed">有 %1$d 項權限更新失敗。第一個套件：%2$s</string>
     <string name="app_management_dialog_adb_is_limited_title">ADB 權限受限</string>
     <string name="app_management_dialog_adb_is_limited_message"><![CDATA[您的裝置廠商很可能限製了 adb 的權限。<p><b><a href=\"%1$s\">這篇文件</a></b>中可能有適用於您係統的解決方案。]]></string>
     <string name="app_management_item_summary_requires_root">* 需要 Nightzuku 以 Root 權限執行</string>
