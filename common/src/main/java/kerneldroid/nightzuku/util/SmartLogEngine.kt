@@ -204,25 +204,26 @@ object SmartLogEngine {
         return sb.toString()
     }
 
+    private val snapshotMarkers = Regex(
+        "^(?:${Regex.escape(BEGIN_MARKER)}|${Regex.escape(END_MARKER)})$",
+        RegexOption.MULTILINE
+    )
+
     @JvmStatic
     fun parseSnapshots(raw: String): List<SmartLogSnapshot> {
         val decoded = decodePayloadIfNeeded(raw)
         if (decoded.isBlank()) return emptyList()
         val results = ArrayList<SmartLogSnapshot>()
-        var searchFrom = 0
-
-        while (true) {
-            val startIdx = decoded.indexOf(BEGIN_MARKER, searchFrom)
-            if (startIdx < 0) break
-            val bodyStart = startIdx + BEGIN_MARKER.length
-            val endIdx = decoded.indexOf(END_MARKER, bodyStart)
-            if (endIdx < 0) break
-
-            val block = decoded.substring(bodyStart, endIdx).trim()
-            parseSingleBlock(block)?.let { parsed ->
-                mergeIntoList(results, parsed)
+        var bodyStart = -1
+        for (marker in snapshotMarkers.findAll(decoded)) {
+            if (marker.value == BEGIN_MARKER) {
+                // A new frame supersedes an unfinished frame, for example after a partial write.
+                bodyStart = marker.range.last + 1
+            } else if (bodyStart >= 0) {
+                val block = decoded.substring(bodyStart, marker.range.first).trim()
+                parseSingleBlock(block)?.let { mergeIntoList(results, it) }
+                bodyStart = -1
             }
-            searchFrom = endIdx + END_MARKER.length
         }
 
         return results.takeLast(MAX_SNAPSHOTS_RETAINED)
