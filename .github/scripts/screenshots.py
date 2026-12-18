@@ -1,0 +1,134 @@
+"""Capture only verified Nightzuku screens on a fresh English-language AVD."""
+
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+PACKAGE = "kerneldroid.nightzuku"
+DUMP = "/data/local/tmp/nightzuku-window.xml"
+
+
+def adb(*args):
+    return subprocess.check_output([os.getenv("ADB", "adb"), *map(str, args)], timeout=20)
+
+
+def parse_ui(xml):
+    """Index visible app labels and keep TV focus bounds, including parent surfaces."""
+    labels = {}
+    focus = None
+    for node in ET.fromstring(xml).iter("node"):
+        if node.get("package") != PACKAGE or node.get("enabled") == "false":
+            continue
+        match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+        if not match:
+            continue
+        left, top, right, bottom = map(int, match.groups())
+        if right <= left or bottom <= top:
+            continue
+        if node.get("focused") == "true":
+            focus = left, top, right, bottom
+        for attr in ("text", "content-desc"):
+            for label in node.get(attr, "").splitlines():
+                labels[label.strip().casefold()] = ((left + right) // 2, (top + bottom) // 2)
+    return labels, focus
+
+
+def read_ui():
+    # A failed dump can exit zero. Never read a previous window in that case.
+    return parse_ui(adb("shell", f"rm -f {DUMP} && uiautomator dump {DUMP} >/dev/null && cat {DUMP}"))
+
+
+def gesture(*args):
+    adb("shell", "input", *args)
+    time.sleep(0.4)
+
+
+def wait_for(*required, scroll=False, dismiss=False):
+    deadline = time.monotonic() + 45
+    swipes = 0
+    while time.monotonic() < deadline:
+        try:
+            labels, focus = read_ui()
+        except (ET.ParseError, subprocess.SubprocessError):
+            time.sleep(1)
+            continue
+        if dismiss and (button := labels.get("got it") or labels.get("close")):
+            gesture("tap", *button)
+            continue
+        if all(label in labels for label in required):
+            return labels[required[0]], focus
+        if scroll and labels and swipes < 10:
+            # The round display clips rows at the rim. Move less than half a page.
+            sizes = re.findall(rb"(\d+)x(\d+)", adb("shell", "wm", "size"))
+            if not sizes:
+                raise RuntimeError("Cannot determine watch display size")
+            width, height = map(int, sizes[-1])
+            gesture("swipe", width // 2, height * 3 // 4, width // 2, height // 3, 500)
+            swipes += 1
+        else:
+            time.sleep(1)
+    raise RuntimeError(f"Nightzuku did not show: {', '.join(required)}")
+
+
+def tv_settings():
+    # TV surfaces activate on D-pad center, not necessarily on a pointer tap.
+    for _ in range(8):
+        (x, y), focus = wait_for("settings")
+        if not focus or x < focus[0]:
+            key = "LEFT"
+        elif x > focus[2]:
+            key = "RIGHT"
+        elif y < focus[1]:
+            key = "UP"
+        elif y > focus[3]:
+            key = "DOWN"
+        else:
+            gesture("keyevent", "KEYCODE_DPAD_CENTER")
+            return
+        gesture("keyevent", "KEYCODE_DPAD_" + key)
+    raise RuntimeError("TV focus did not reach Settings")
+
+
+def shot(path):
+    data = adb("exec-out", "screencap", "-p")
+    if not data.startswith(b"\x89PNG\r\n\x1a\n") or not data.endswith(b"\x00\x00\x00\x00IEND\xaeB\x60\x82"):
+        raise RuntimeError(f"Invalid or incomplete screenshot: {path.name}")
+    path.write_bytes(data)
+    print("Captured", path, flush=True)
+
+
+def capture(screen, output):
+    output.mkdir(exist_ok=True, parents=True)
+    watch = screen == "wearos"
+    running = "nightzuku is running"
+    authorized = "authorized 1 application"
+    if watch:
+        wait_for(running, dismiss=True)
+    else:
+        wait_for(running, authorized, dismiss=True)
+    shot(output / "main.png")
+
+    if screen == "tv":
+        tv_settings()
+    else:
+        apps = "application management" if watch else authorized
+        gesture("tap", *wait_for(apps, scroll=watch)[0])
+        wait_for("shizutest", scroll=watch)
+        shot(output / "apps.png")
+        gesture("keyevent", "KEYCODE_BACK")
+        gesture("tap", *wait_for("settings", scroll=watch)[0])
+
+    wait_for("service & adb" if watch else "startup")
+    shot(output / "settings.png")
+    if watch:
+        gesture("tap", *wait_for("dark theme", scroll=True)[0])
+        wait_for("always off", "always on")
+        shot(output / "dialog.png")
+
+
+if __name__ == "__main__":
+    capture(sys.argv[1], Path(sys.argv[2]))

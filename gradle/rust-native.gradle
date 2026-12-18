@@ -50,7 +50,7 @@ android {
             outDir.mkdirs()
             def command = ['cargo', 'ndk', '--platform', '25']
             rustAbiTriples.keySet().each { abi -> command += ['-t', abi] }
-            command += ['-o', outDir.absolutePath, 'build']
+            command += ['-o', outDir.absolutePath, 'build', '--locked']
             if (variantName == 'release') {
                 command += ['--release']
             }

@@ -5,7 +5,7 @@
 # Usage: ./scripts/capture-screenshots.sh <phone|wearos|tv>
 #
 # Expects:
-#   - a booted emulator visible to adb
+#   - a disposable emulator visible to adb (both APKs are reinstalled)
 #   - artifacts/apk/nightzuku-debug.apk
 #   - artifacts/apk/shizutest-debug.apk
 #
@@ -23,63 +23,23 @@ TEST_PKG="kerneldroid.shizutest"
 MANAGER_APK="artifacts/apk/nightzuku-debug.apk"
 TEST_APK="artifacts/apk/shizutest-debug.apk"
 
-mkdir -p "$OUT_DIR"
+case "$SCREEN" in
+    phone|wearos|tv) ;;
+    *) echo "Unknown screen profile: $SCREEN" >&2; exit 2 ;;
+esac
 
 log() { echo "[screenshots:${SCREEN}] $*"; }
-
 adb_shell() { "$ADB" shell "$@"; }
 
-start_activity() {
-    local activity="$1"
-    shift
-    "$ADB" shell am force-stop "$MANAGER_PKG" || true
-    if ! timeout 60 "$ADB" shell am start -W -n "${MANAGER_PKG}/${activity}" "$@" >/dev/null; then
-        log "warning: could not start ${activity}"
-    fi
-    sleep 1
-}
-
-shot() {
-    local name="$1"
-    "$ADB" exec-out screencap -p > "${OUT_DIR}/${name}"
-    if [ ! -s "${OUT_DIR}/${name}" ]; then
-        echo "[screenshots:${SCREEN}] empty screenshot: ${name}" >&2
-        exit 1
-    fi
-    log "captured ${name}"
-}
-
-wait_text() {
-    local needle="$1"
-    local seconds="${2:-45}"
-    local deadline=$((SECONDS + seconds))
-    while [ "$SECONDS" -lt "$deadline" ]; do
-        if adb_shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1; then
-            if adb_shell cat /sdcard/window.xml 2>/dev/null | grep -Fq "$needle"; then
-                return 0
-            fi
-        fi
-        sleep 2
-    done
-    return 1
-}
-
-tap_text() {
-    local needle="$1"
-    adb_shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || return 1
-    local line
-    line="$(adb_shell cat /sdcard/window.xml 2>/dev/null | tr '>' '\n' | grep -F "$needle" | head -n 1)"
-    [ -n "$line" ] || return 1
-    local bounds x1 y1 x2 y2
-    bounds="$(printf '%s\n' "$line" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p')"
-    [ -n "$bounds" ] || return 1
-    read -r x1 y1 x2 y2 <<< "$bounds"
-    adb_shell input tap "$(( (x1 + x2) / 2 ))" "$(( (y1 + y2) / 2 ))"
-}
-
-# ---------------------------------------------------------------- preparation
-
-"$ADB" wait-for-device
+# This fixture resets both apps and the test server. Never target a phone.
+timeout 60 "$ADB" wait-for-device
+if [[ "$(adb_shell getprop ro.boot.qemu | tr -d '\r')" != 1 &&
+      "$(adb_shell getprop ro.kernel.qemu | tr -d '\r')" != 1 ]]; then
+    echo "Screenshot capture requires a disposable Android emulator." >&2
+    exit 1
+fi
+adb_shell settings put secure user_setup_complete 1
+adb_shell settings put global device_provisioned 1
 adb_shell settings put global window_animation_scale 0 || true
 adb_shell settings put global transition_animation_scale 0 || true
 adb_shell settings put global animator_duration_scale 0 || true
@@ -89,7 +49,6 @@ adb_shell input keyevent KEYCODE_WAKEUP || true
 adb_shell wm dismiss-keyguard || true
 
 log "installing APKs"
-# Fresh installs keep the app data directory at 0700, which run-as requires.
 "$ADB" uninstall "$MANAGER_PKG" >/dev/null 2>&1 || true
 "$ADB" uninstall "$TEST_PKG" >/dev/null 2>&1 || true
 "$ADB" install -g "$MANAGER_APK" >/dev/null
@@ -132,70 +91,6 @@ if ! adb_shell pidof shizuku_server >/dev/null 2>&1; then
     exit 1
 fi
 
-# ---------------------------------------------------------------- capture
-
-case "$SCREEN" in
-    phone)
-        MAIN_SHOT="main.png"
-        APPS_SHOT="apps.png"
-        SETTINGS_SHOT="settings.png"
-        ;;
-    wearos)
-        MAIN_SHOT="main.png"
-        APPS_SHOT="apps.png"
-        SETTINGS_SHOT="settings.png"
-        ;;
-    tv)
-        MAIN_SHOT="main.png"
-        APPS_SHOT=""
-        SETTINGS_SHOT="settings.png"
-        ;;
-    *)
-        echo "unknown screen profile: $SCREEN" >&2
-        exit 1
-        ;;
-esac
-
-dismiss_dialogs() {
-    for _ in 1 2 3 4; do
-        if tap_text "Got it"; then sleep 1; continue; fi
-        if tap_text "Close"; then sleep 1; continue; fi
-        break
-    done
-}
-
-log "capturing home"
-start_activity moe.shizuku.manager.MainActivity
-sleep 2
-dismiss_dialogs
-wait_text "is running" 60 || log "warning: service status text not found"
-if [ "$SCREEN" != "wearos" ]; then
-    wait_text "Authorized 1 application" 30 || log "warning: authorized app count not confirmed"
-fi
-sleep 2
-shot "$MAIN_SHOT"
-
-if [ -n "$APPS_SHOT" ]; then
-    log "capturing application management"
-    start_activity moe.shizuku.manager.management.ApplicationManagementActivity
-    wait_text "ShizuTest" 45 || log "warning: ShizuTest row not found"
-    sleep 2
-    shot "$APPS_SHOT"
-fi
-
-log "capturing Settings"
-start_activity moe.shizuku.manager.settings.SettingsActivity
-sleep 3
-shot "$SETTINGS_SHOT"
-
-if [ "$SCREEN" = "wearos" ]; then
-    log "capturing the Wear OS theme dialog"
-    if tap_text "Dark theme"; then
-        sleep 2
-        shot dialog.png
-    else
-        log "warning: could not open the theme dialog"
-    fi
-fi
-
-log "done"
+# Enter through the launcher; the capture screens are private.
+timeout 60 "$ADB" shell am start -W -n "$MANAGER_PKG/moe.shizuku.manager.MainActivity"
+ADB="$ADB" python3 .github/scripts/screenshots.py "$SCREEN" "$OUT_DIR"

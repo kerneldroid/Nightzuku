@@ -2,6 +2,11 @@ name: Screenshots
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Commit PNGs to this branch. Leave off to review artifacts only.'
+        type: boolean
+        default: false
   schedule:
     # Weekly refresh so README screenshots do not drift too far from the UI.
     - cron: '0 4 * * 1'
@@ -25,6 +30,10 @@ jobs:
           submodules: 'recursive'
           persist-credentials: false
           fetch-depth: 0
+      - name: Check screenshot automation
+        run: |
+          bash -n scripts/capture-screenshots.sh
+          python3 -B -m unittest discover -s .github/scripts -p 'test_screenshots.py'
       - name: Setup Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -42,8 +51,8 @@ jobs:
         run: cargo install cargo-ndk --locked
       - name: Setup Android SDK
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --channel=3 \
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 \
             "platforms;android-37.0" \
             "build-tools;37.0.0" \
             "ndk;29.0.14206865"
@@ -51,16 +60,18 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
       - name: Configure Gradle
         run: |
-          echo 'android.sdk.channel=3' >> gradle.properties
-          echo 'android.native.buildOutput=verbose' >> gradle.properties
-          echo 'org.gradle.caching=true' >> gradle.properties
-          echo 'org.gradle.parallel=true' >> gradle.properties
+          {
+            echo 'android.sdk.channel=3'
+            echo 'android.native.buildOutput=verbose'
+            echo 'org.gradle.caching=true'
+            echo 'org.gradle.parallel=true'
+          } >> gradle.properties
       - name: Build debug APKs
         run: ./gradlew :manager:assembleDebug :shizutest:assembleDebug
       - name: Stage APKs
         run: |
           mkdir -p artifacts/apk
-          cp "$(ls out/apk/*-debug.apk | head -n 1)" artifacts/apk/nightzuku-debug.apk
+          cp out/apk/nightzuku-*-debug.apk artifacts/apk/nightzuku-debug.apk
           cp shizutest/build/outputs/apk/debug/shizutest-debug.apk artifacts/apk/shizutest-debug.apk
           ls -lh artifacts/apk
       - name: Upload APKs
@@ -75,31 +86,25 @@ jobs:
     name: Capture ${{ matrix.screen }}
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Android 17 (API 37 preview, canary SDK channel)
           - screen: phone
             api: '37.0'
             target: google_apis
             device: pixel_6
-          # Wear OS 7 (API 37 preview, signed Wear image)
           - screen: wearos
             api: '37.0'
             target: android-wear-signed
             device: wearos_small_round
-          # Android TV 16 (API 36)
           - screen: tv
             api: '36'
             target: android-tv
             device: tv_1080p
     env:
       SCREEN: ${{ matrix.screen }}
-      API_LEVEL: ${{ matrix.api }}
-      IMAGE_TARGET: ${{ matrix.target }}
-      DEVICE_PROFILE: ${{ matrix.device }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -115,46 +120,28 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Install emulator and system image
-        run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --channel=3 \
-            "platform-tools" \
-            "emulator" \
-            "system-images;android-${API_LEVEL};${IMAGE_TARGET};x86_64"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-      - name: Create AVD
-        run: |
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
-            -n screenshot \
-            -k "system-images;android-${API_LEVEL};${IMAGE_TARGET};x86_64" \
-            --device "${DEVICE_PROFILE}" \
-            --force
-      - name: Boot emulator and capture
-        run: |
-          set -euo pipefail
-          "$ANDROID_HOME/emulator/emulator" -avd screenshot \
-            -no-window -no-audio -no-boot-anim -no-snapshot \
-            -gpu swiftshader_indirect -accel on \
-            -camera-back none -camera-front none \
-            > emulator.log 2>&1 &
-          EMULATOR_PID=$!
-          trap 'kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
-          timeout 300 adb wait-for-device
-          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 2; done'
-          adb shell settings put secure user_setup_complete 1 || true
-          adb shell settings put global device_provisioned 1 || true
-          adb shell input keyevent 82 || true
-          timeout 900 ./scripts/capture-screenshots.sh "${SCREEN}"
-      - name: Upload emulator log on failure
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
-          name: emulator-log-${{ matrix.screen }}
-          path: emulator.log
-          if-no-files-found: warn
-          overwrite: true
+          distribution: temurin
+          java-version: '21'
+      # One action owns AVD creation, discovery, boot and shutdown.
+      - name: Capture on a fresh emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: ${{ matrix.device }}
+          avd-name: screenshot
+          disk-size: 4096M
+          ram-size: 3072M
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader -camera-back none -camera-front none
+          pre-emulator-launch-script: >-
+            set -e; test -s "$ANDROID_AVD_HOME/screenshot.ini";
+            "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx screenshot
+          script: timeout 600 ./scripts/capture-screenshots.sh "$SCREEN"
       - name: Upload screenshots
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -166,6 +153,7 @@ jobs:
   publish:
     name: Update README screenshots
     needs: capture
+    if: github.ref_type == 'branch' && (github.event_name == 'schedule' || inputs.publish)
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -178,13 +166,19 @@ jobs:
       - name: Download screenshots
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
+          pattern: screenshots-*
           path: artifacts
       - name: Update screenshot directories
         run: |
           set -euo pipefail
           for screen in phone wearos tv; do
             mkdir -p "screenshots/${screen}"
-            cp -R "artifacts/screenshots-${screen}/." "screenshots/${screen}/"
+            files=(main.png settings.png)
+            if [[ "$screen" != tv ]]; then files+=(apps.png); fi
+            if [[ "$screen" == wearos ]]; then files+=(dialog.png); fi
+            for file in "${files[@]}"; do
+              cp "artifacts/screenshots-${screen}/${file}" "screenshots/${screen}/"
+            done
           done
           git status --short screenshots
       - name: Commit and push
