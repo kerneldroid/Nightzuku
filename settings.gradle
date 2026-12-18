@@ -28,6 +28,15 @@ dependencyResolutionManagement {
     }
     versionCatalogs {
         libs {
+            version('compose-bom', '2026.09.00')
+            library('compose-bom', 'androidx.compose', 'compose-bom').versionRef('compose-bom')
+
+            library('compose-material3', 'androidx.compose.material3', 'material3').version('1.5.0')
+
+            version('wear-compose', '1.7.2')
+            library('wear-compose-foundation', 'androidx.wear.compose', 'compose-foundation').versionRef('wear-compose')
+            library('wear-compose-material3', 'androidx.wear.compose', 'compose-material3').versionRef('wear-compose')
+
             version('hidden-api', '4.4.0')
             library('hidden-compat', 'dev.rikka.hidden', 'compat').versionRef('hidden-api')
             library('hidden-stub', 'dev.rikka.hidden', 'stub').versionRef('hidden-api')
