@@ -24,13 +24,22 @@ unsafe extern "C" fn default_getcon(context: *mut *mut c_char) -> c_int {
         *context = ptr::null_mut();
     }
 
-    let fd = unsafe { libc::open(c"/proc/self/attr/current".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) };
+    let fd = unsafe {
+        libc::open(
+            c"/proc/self/attr/current".as_ptr(),
+            libc::O_RDONLY | libc::O_CLOEXEC,
+        )
+    };
     if fd < 0 {
         return -1;
     }
 
     let page_size = unsafe { libc::sysconf(libc::_SC_PAGE_SIZE) };
-    let size = if page_size > 0 { page_size as usize } else { 4096 };
+    let size = if page_size > 0 {
+        page_size as usize
+    } else {
+        4096
+    };
     let buf = unsafe { libc::malloc(size) };
     let mut rc = -1;
 
@@ -68,7 +77,12 @@ unsafe extern "C" fn default_getcon(context: *mut *mut c_char) -> c_int {
 }
 
 unsafe extern "C" fn default_setcon(context: *const c_char) -> c_int {
-    let fd = unsafe { libc::open(c"/proc/self/attr/current".as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
+    let fd = unsafe {
+        libc::open(
+            c"/proc/self/attr/current".as_ptr(),
+            libc::O_WRONLY | libc::O_CLOEXEC,
+        )
+    };
     if fd < 0 {
         return fd;
     }
@@ -130,7 +144,12 @@ pub fn init() {
         return;
     }
 
-    let handle = unsafe { libc::dlopen(c"libselinux.so".as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) };
+    let handle = unsafe {
+        libc::dlopen(
+            c"libselinux.so".as_ptr(),
+            libc::RTLD_LAZY | libc::RTLD_LOCAL,
+        )
+    };
     if handle.is_null() {
         return;
     }

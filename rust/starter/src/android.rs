@@ -1,6 +1,6 @@
+use std::ffi::c_int;
 #[cfg(target_os = "android")]
 use std::ffi::{CString, c_char};
-use std::ffi::c_int;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use crate::misc::atoi;

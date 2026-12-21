@@ -1,9 +1,10 @@
-use std::ffi::{CString, c_int};
-use std::mem::MaybeUninit;
-use std::os::unix::ffi::OsStrExt;
+use std::ffi::CString;
+use std::fs::{DirBuilder, File, OpenOptions, Permissions};
+use std::io::ErrorKind;
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
-
-use crate::misc;
+use std::time::Duration;
 
 const DEFAULT_LOCK_RETRY_ATTEMPTS: usize = 80;
 const DEFAULT_LOCK_RETRY_DELAY_US: libc::useconds_t = 50_000;
@@ -17,7 +18,8 @@ pub(crate) fn sanitize_package_name(package: &str) -> Option<String> {
     }
     let mut sanitized = String::with_capacity(package.len());
     for (idx, ch) in package.chars().enumerate() {
-        let allowed = ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' || (ch == '.' && idx > 0);
+        let allowed =
+            ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' || (ch == '.' && idx > 0);
         if allowed {
             sanitized.push(ch);
         } else {
@@ -52,60 +54,33 @@ pub(crate) fn lock_file_path(package: &str) -> Option<PathBuf> {
 
 /// Creates (if needed), opens with `O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC`, and verifies
 /// ownership (`st_uid == geteuid()`) and `0700` permissions on the private lock directory.
-fn open_verified_lock_dir(euid: libc::uid_t) -> Option<c_int> {
-    let dir_path = lock_dir_path();
-    let dir_cstr = CString::new(dir_path.as_os_str().as_bytes()).ok()?;
-
-    if unsafe { libc::mkdir(dir_cstr.as_ptr(), 0o700 as libc::mode_t) } != 0
-        && misc::errno() != libc::EEXIST
-    {
-        return None;
-    }
-
-    let dir_fd = unsafe {
-        libc::open(
-            dir_cstr.as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        )
-    };
-    if dir_fd < 0 {
-        return None;
-    }
-
-    let mut stat_buf = MaybeUninit::<libc::stat>::zeroed();
-    if unsafe { libc::fstat(dir_fd, stat_buf.as_mut_ptr()) } != 0 {
-        unsafe {
-            libc::close(dir_fd);
+fn open_verified_lock_dir(euid: libc::uid_t) -> Option<File> {
+    let path = lock_dir_path();
+    if let Err(error) = DirBuilder::new().mode(0o700).create(&path) {
+        if error.kind() != ErrorKind::AlreadyExists {
+            return None;
         }
+    }
+    let dir = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)
+        .ok()?;
+    let meta = dir.metadata().ok()?;
+    if !meta.is_dir() || meta.uid() != euid {
         return None;
     }
-    let st = unsafe { stat_buf.assume_init() };
-    #[allow(clippy::unnecessary_cast)]
-    let is_dir = (st.st_mode as u32 & libc::S_IFMT as u32) == libc::S_IFDIR as u32;
-    if !is_dir || st.st_uid != euid {
-        unsafe {
-            libc::close(dir_fd);
-        }
-        return None;
+    if meta.mode() & 0o7777 != 0o700 {
+        dir.set_permissions(Permissions::from_mode(0o700)).ok()?;
     }
-
-    if (st.st_mode & 0o777) != 0o700
-        && unsafe { libc::fchmod(dir_fd, 0o700 as libc::mode_t) } != 0
-    {
-        unsafe {
-            libc::close(dir_fd);
-        }
-        return None;
-    }
-
-    Some(dir_fd)
+    Some(dir)
 }
 
 /// Acquires an exclusive, DAC-protected `flock(LOCK_EX | LOCK_NB)` file lock in a UID-scoped
 /// private directory (`0700` dir, `0600` regular lockfile) to serialize concurrent starter
 /// invocations (e.g., BootReceiver + NightDog + manual ADB/root start) without exposing a
 /// globally squattable abstract Unix socket.
-pub(crate) fn acquire_startup_lock(package: &str) -> Option<c_int> {
+pub(crate) fn acquire_startup_lock(package: &str) -> Option<File> {
     acquire_startup_lock_with_retries(
         package,
         DEFAULT_LOCK_RETRY_ATTEMPTS,
@@ -117,83 +92,48 @@ pub(crate) fn acquire_startup_lock_with_retries(
     package: &str,
     max_attempts: usize,
     retry_delay_us: libc::useconds_t,
-) -> Option<c_int> {
+) -> Option<File> {
     let sanitized = sanitize_package_name(package)?;
     let file_name = CString::new(format!("{sanitized}.lock")).ok()?;
     let euid = unsafe { libc::geteuid() };
 
-    let dir_fd = open_verified_lock_dir(euid)?;
+    let dir = open_verified_lock_dir(euid)?;
+    // SAFETY: the directory stays open and the validated name is one NUL-terminated component.
     let fd = unsafe {
         libc::openat(
-            dir_fd,
+            dir.as_raw_fd(),
             file_name.as_ptr(),
-            libc::O_RDWR | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            libc::O_RDWR | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
             0o600 as libc::c_uint,
         )
     };
-    unsafe {
-        libc::close(dir_fd);
-    }
     if fd < 0 {
         return None;
     }
-
-    let mut stat_buf = MaybeUninit::<libc::stat>::zeroed();
-    if unsafe { libc::fstat(fd, stat_buf.as_mut_ptr()) } != 0 {
-        unsafe {
-            libc::close(fd);
-        }
+    // SAFETY: openat returned a fresh owned descriptor.
+    let file = unsafe { File::from_raw_fd(fd) };
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.uid() != euid || meta.nlink() != 1 {
         return None;
     }
-    let st = unsafe { stat_buf.assume_init() };
-    #[allow(clippy::unnecessary_cast)]
-    let is_regular = (st.st_mode as u32 & libc::S_IFMT as u32) == libc::S_IFREG as u32;
-    if !is_regular || st.st_uid != euid {
-        unsafe {
-            libc::close(fd);
-        }
-        return None;
-    }
-
-    if (st.st_mode & 0o777) != 0o600 && unsafe { libc::fchmod(fd, 0o600 as libc::mode_t) } != 0 {
-        unsafe {
-            libc::close(fd);
-        }
-        return None;
+    if meta.mode() & 0o7777 != 0o600 {
+        file.set_permissions(Permissions::from_mode(0o600)).ok()?;
     }
 
     let attempts = max_attempts.max(1);
     for attempt in 0..attempts {
-        let rc = unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) };
-        if rc == 0 {
-            return Some(fd);
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Some(file);
         }
-        let err = misc::errno();
-        if err == libc::EINTR {
-            continue;
-        }
-        if err != libc::EWOULDBLOCK && err != libc::EAGAIN {
-            break;
-        }
-        if attempt + 1 < attempts && retry_delay_us > 0 {
-            unsafe {
-                libc::usleep(retry_delay_us);
+        match std::io::Error::last_os_error().kind() {
+            ErrorKind::Interrupted => continue,
+            ErrorKind::WouldBlock if attempt + 1 < attempts => {
+                std::thread::sleep(Duration::from_micros(retry_delay_us.into()));
             }
+            _ => break,
         }
-    }
-
-    unsafe {
-        libc::close(fd);
     }
     None
-}
-
-pub(crate) fn release_lock_fd(fd: Option<c_int>) {
-    if let Some(fd) = fd {
-        unsafe {
-            libc::close(fd);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -218,16 +158,15 @@ mod tests {
         let fd1 = acquire_startup_lock(&pkg).expect("first lock should succeed");
 
         // While fd1 is open, a competing acquisition with a short retry budget must fail.
-        assert_eq!(
-            acquire_startup_lock_with_retries(&pkg, 2, 1_000),
-            None,
+        assert!(
+            acquire_startup_lock_with_retries(&pkg, 2, 1_000).is_none(),
             "second lock must fail while first lock is held"
         );
 
-        release_lock_fd(Some(fd1));
+        drop(fd1);
 
         let fd2 = acquire_startup_lock(&pkg).expect("lock should be re-acquirable after close");
-        release_lock_fd(Some(fd2));
+        drop(fd2);
         if let Some(path) = lock_file_path(&pkg) {
             let _ = fs::remove_file(path);
         }
@@ -258,7 +197,7 @@ mod tests {
             "lockfile must be owned by effective UID"
         );
 
-        release_lock_fd(Some(fd));
+        drop(fd);
         let _ = fs::remove_file(file_path);
     }
 
@@ -267,9 +206,7 @@ mod tests {
         let pkg = unique_test_pkg("symlink_reject");
         let euid = unsafe { libc::geteuid() };
         let dir_fd = open_verified_lock_dir(euid).expect("lock dir should open");
-        unsafe {
-            libc::close(dir_fd);
-        }
+        drop(dir_fd);
 
         let lock_path = lock_file_path(&pkg).expect("lock file path should resolve");
         let target_path = lock_dir_path().join(format!("{pkg}.target"));
@@ -277,9 +214,8 @@ mod tests {
         let _ = fs::remove_file(&lock_path);
         symlink(&target_path, &lock_path).expect("symlink at lock path should be created");
 
-        assert_eq!(
-            acquire_startup_lock_with_retries(&pkg, 1, 0),
-            None,
+        assert!(
+            acquire_startup_lock_with_retries(&pkg, 1, 0).is_none(),
             "symlink at lockfile path must be rejected via O_NOFOLLOW"
         );
 
@@ -294,16 +230,33 @@ mod tests {
 
         let holder = thread::spawn(move || {
             thread::sleep(Duration::from_millis(30));
-            release_lock_fd(Some(fd1));
+            drop(fd1);
         });
 
         let fd2 = acquire_startup_lock_with_retries(&pkg, 40, 10_000)
             .expect("contender should acquire lock once holder closes fd");
-        release_lock_fd(Some(fd2));
-        holder.join().expect("holder thread should complete cleanly");
+        drop(fd2);
+        holder
+            .join()
+            .expect("holder thread should complete cleanly");
         if let Some(path) = lock_file_path(&pkg) {
             let _ = fs::remove_file(path);
         }
+    }
+
+    #[test]
+    fn hard_link_is_rejected_before_changing_permissions() {
+        let pkg = unique_test_pkg("hardlink");
+        drop(open_verified_lock_dir(unsafe { libc::geteuid() }).unwrap());
+        let path = lock_file_path(&pkg).unwrap();
+        let other = path.with_extension("target");
+        fs::write(&other, b"decoy").unwrap();
+        fs::set_permissions(&other, Permissions::from_mode(0o644)).unwrap();
+        fs::hard_link(&other, &path).unwrap();
+        assert!(acquire_startup_lock_with_retries(&pkg, 1, 0).is_none());
+        assert_eq!(other.metadata().unwrap().mode() & 0o777, 0o644);
+        fs::remove_file(path).unwrap();
+        fs::remove_file(other).unwrap();
     }
 
     #[test]
@@ -314,8 +267,8 @@ mod tests {
         let fd_a = acquire_startup_lock(&pkg_a).expect("lock A should succeed");
         let fd_b = acquire_startup_lock(&pkg_b).expect("lock B should succeed concurrently");
 
-        release_lock_fd(Some(fd_a));
-        release_lock_fd(Some(fd_b));
+        drop(fd_a);
+        drop(fd_b);
         if let Some(path) = lock_file_path(&pkg_a) {
             let _ = fs::remove_file(path);
         }
@@ -329,7 +282,7 @@ mod tests {
         assert_eq!(sanitize_package_name(""), None);
         let oversized = "a".repeat(MAX_PACKAGE_NAME_LEN + 1);
         assert_eq!(sanitize_package_name(&oversized), None);
-        assert_eq!(acquire_startup_lock_with_retries(&oversized, 1, 0), None);
+        assert!(acquire_startup_lock_with_retries(&oversized, 1, 0).is_none());
         assert_eq!(
             sanitize_package_name("../escape/pkg").as_deref(),
             Some("_._escape_pkg")

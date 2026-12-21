@@ -88,15 +88,14 @@ pub fn get_proc_name(pid: c_int, name: &mut [u8]) -> c_int {
 pub fn parse_proc_status_uid(status_bytes: &[u8]) -> Option<libc::uid_t> {
     for line in status_bytes.split(|&b| b == b'\n') {
         if let Some(rest) = line.strip_prefix(b"Uid:") {
-            let trimmed = rest
-                .iter()
-                .copied()
-                .skip_while(|b| is_space(*b))
-                .take_while(|b| b.is_ascii_digit())
-                .collect::<Vec<u8>>();
-            if !trimmed.is_empty() {
-                return Some(atoi(&trimmed) as libc::uid_t);
+            let uid = rest
+                .trim_ascii_start()
+                .split(|b| b.is_ascii_whitespace())
+                .next()?;
+            if !is_num(uid) {
+                return None;
             }
+            return std::str::from_utf8(uid).ok()?.parse().ok();
         }
     }
     None
@@ -165,7 +164,13 @@ pub fn foreach_proc(mut func: impl FnMut(c_int)) {
 
 #[allow(dead_code)]
 pub fn copyfileat(src_dirfd: c_int, src_path: &CStr, dst_dirfd: c_int, dst_path: &CStr) -> c_int {
-    let src_fd = unsafe { libc::openat(src_dirfd, src_path.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) };
+    let src_fd = unsafe {
+        libc::openat(
+            src_dirfd,
+            src_path.as_ptr(),
+            libc::O_RDONLY | libc::O_CLOEXEC,
+        )
+    };
     if src_fd == -1 {
         return -1;
     }
@@ -247,7 +252,8 @@ pub fn memsearch(start: usize, end: usize, value: &[u8]) -> usize {
 
 #[cfg(test)]
 pub fn trim(s: &str) -> String {
-    s.trim_matches(|c: char| c.is_ascii_whitespace()).to_string()
+    s.trim_matches(|c: char| c.is_ascii_whitespace())
+        .to_string()
 }
 
 #[cfg(test)]
@@ -271,6 +277,9 @@ mod tests {
         let root_sample = b"Name:\tshizuku_server\nUid:\t0\t0\t0\t0\n";
         assert_eq!(parse_proc_status_uid(root_sample), Some(0));
 
+        assert_eq!(parse_proc_status_uid(b"Uid: 0x10"), None);
+        assert_eq!(parse_proc_status_uid(b"Uid: 4294967296"), None);
+        assert_eq!(parse_proc_status_uid(b"Uid: 2000oops"), None);
         let missing = b"Name:\tshizuku_server\nPid:\t100\n";
         assert_eq!(parse_proc_status_uid(missing), None);
     }
@@ -284,6 +293,9 @@ mod tests {
 
     #[test]
     fn test_trim() {
-        assert_eq!(trim("  package:/data/app/base.apk \r\n"), "package:/data/app/base.apk");
+        assert_eq!(
+            trim("  package:/data/app/base.apk \r\n"),
+            "package:/data/app/base.apk"
+        );
     }
 }

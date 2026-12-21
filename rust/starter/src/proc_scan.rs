@@ -73,7 +73,10 @@ pub(crate) fn is_matching_supervisor_exe(candidate_exe: &[u8], my_exe: &[u8]) ->
     if cand_clean == my_clean {
         return true;
     }
-    match (std::str::from_utf8(cand_clean), std::str::from_utf8(my_clean)) {
+    match (
+        std::str::from_utf8(cand_clean),
+        std::str::from_utf8(my_clean),
+    ) {
         (Ok(cand_str), Ok(my_str)) => {
             matches!(
                 (parse_app_native_exe(cand_str), parse_app_native_exe(my_str)),
@@ -91,9 +94,7 @@ pub(crate) fn should_skip_pid(
     parent_pid: c_int,
     replace_pid: Option<c_int>,
 ) -> bool {
-    pid == self_pid
-        || Some(pid) == replace_pid
-        || (replace_pid.is_some() && pid == parent_pid)
+    pid == self_pid || Some(pid) == replace_pid || (replace_pid.is_some() && pid == parent_pid)
 }
 
 /// Classifies a scanned `/proc/<pid>` entry given its NUL-terminated `argv[0]` (`cmdline_arg0`)
@@ -169,10 +170,16 @@ pub(crate) fn kill_old_processes(replace_pid: Option<c_int>, server_name: &str) 
         let name = unsafe { CStr::from_ptr(buf.as_ptr().cast()) };
         let name_bytes = name.to_bytes();
 
-        let proc_match = match classify_process(name_bytes, None, self_exe.as_deref(), server_name) {
+        let proc_match = match classify_process(name_bytes, None, self_exe.as_deref(), server_name)
+        {
             ProcMatch::Ignore if self_exe.is_some() => {
                 let exe_bytes = read_proc_exe(pid);
-                classify_process(name_bytes, exe_bytes.as_deref(), self_exe.as_deref(), server_name)
+                classify_process(
+                    name_bytes,
+                    exe_bytes.as_deref(),
+                    self_exe.as_deref(),
+                    server_name,
+                )
             }
             other => other,
         };
@@ -255,7 +262,10 @@ mod tests {
             Some(("io.stealth.mgr", "libshizuku.so"))
         );
         assert_eq!(parse_app_native_exe("/system/bin/app_process64"), None);
-        assert_eq!(parse_app_native_exe("/data/local/tmp/lib/arm64/libshizuku.so"), None);
+        assert_eq!(
+            parse_app_native_exe("/data/local/tmp/lib/arm64/libshizuku.so"),
+            None
+        );
         assert_eq!(parse_app_native_exe("/data/app/pkg.name/lib/arm64/"), None);
     }
 
@@ -266,8 +276,7 @@ mod tests {
         let old_deleted = b"/data/app/~~BORgWx==/kerneldroid.nightzuku-A0GLLH==/lib/x86_64/libshizuku.so (deleted)";
         let old_other_abi =
             b"/data/app/~~BORgWx==/kerneldroid.nightzuku-A0GLLH==/lib/arm64/libshizuku.so";
-        let other_pkg =
-            b"/data/app/~~Other==/com.example.other-abc==/lib/x86_64/libshizuku.so";
+        let other_pkg = b"/data/app/~~Other==/com.example.other-abc==/lib/x86_64/libshizuku.so";
         let other_bin =
             b"/data/app/~~BORgWx==/kerneldroid.nightzuku-A0GLLH==/lib/x86_64/librish.so";
 
@@ -278,16 +287,17 @@ mod tests {
         assert!(!is_matching_supervisor_exe(other_pkg, current));
         assert!(!is_matching_supervisor_exe(other_bin, current));
         // Exact binary match still works for non-UTF-8 paths.
-        assert!(is_matching_supervisor_exe(b"/tmp/\xff/starter (deleted)", b"/tmp/\xff/starter"));
+        assert!(is_matching_supervisor_exe(
+            b"/tmp/\xff/starter (deleted)",
+            b"/tmp/\xff/starter"
+        ));
         assert!(!is_matching_supervisor_exe(b"/tmp/\xff/a", b"/tmp/\xff/b"));
     }
 
     #[test]
     fn classify_process_distinguishes_server_supervisor_and_unrelated() {
-        let my_exe =
-            b"/data/app/~~New==/kerneldroid.nightzuku-new==/lib/arm64/libshizuku.so";
-        let old_cmdline =
-            b"/data/app/~~Old==/kerneldroid.nightzuku-old==/lib/arm64/libshizuku.so";
+        let my_exe = b"/data/app/~~New==/kerneldroid.nightzuku-new==/lib/arm64/libshizuku.so";
+        let old_cmdline = b"/data/app/~~Old==/kerneldroid.nightzuku-old==/lib/arm64/libshizuku.so";
         let old_exe_deleted =
             b"/data/app/~~Old==/kerneldroid.nightzuku-old==/lib/arm64/libshizuku.so (deleted)";
 

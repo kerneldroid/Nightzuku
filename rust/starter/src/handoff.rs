@@ -29,10 +29,10 @@ where
             );
         } else if let Some(pid_bytes) = bytes.strip_prefix(b"--replace=") {
             if misc::is_num(pid_bytes) {
-                let pid = misc::atoi(pid_bytes);
-                if pid > 1 {
-                    parsed.replace_pid = Some(pid);
-                }
+                parsed.replace_pid = std::str::from_utf8(pid_bytes)
+                    .ok()
+                    .and_then(|value| value.parse().ok())
+                    .filter(|&pid| pid > 1);
             }
         }
     }
@@ -95,7 +95,10 @@ pub(crate) fn select_base_apk_path(pm_stdout: &str) -> Option<String> {
         let Some(path) = trimmed.strip_prefix("package:").map(str::trim) else {
             continue;
         };
-        if path.is_empty() {
+        if !path.starts_with('/') || !path.ends_with(".apk") || path.chars().any(char::is_control) {
+            continue;
+        }
+        if path.split('/').any(|segment| matches!(segment, "." | "..")) {
             continue;
         }
         if path.ends_with("/base.apk") {
@@ -250,7 +253,10 @@ mod tests {
             derive_package_from_apk_path("/data/app/io.stealth.clone/base.apk").as_deref(),
             Some("io.stealth.clone")
         );
-        assert_eq!(derive_package_from_apk_path("/data/local/tmp/base.apk"), None);
+        assert_eq!(
+            derive_package_from_apk_path("/data/local/tmp/base.apk"),
+            None
+        );
     }
 
     #[test]
@@ -272,6 +278,9 @@ package:/data/app/~~abc==/kerneldroid.nightzuku-xyz==/base.apk
             Some("/data/app/kerneldroid.nightzuku/app.apk")
         );
 
+        assert_eq!(select_base_apk_path("package:relative/base.apk"), None);
+        assert_eq!(select_base_apk_path("package:/data/../base.apk"), None);
+        assert_eq!(select_base_apk_path("package:/not/an/apk"), None);
         assert_eq!(select_base_apk_path("   \npackage:   \n"), None);
     }
 
@@ -315,7 +324,10 @@ package:/data/app/~~abc==/kerneldroid.nightzuku-xyz==/base.apk
             starter.to_str().unwrap(),
             "/data/app/~~New==/pkg/lib/arm64/libshizuku.so"
         );
-        assert_eq!(apk_arg.to_str().unwrap(), "--apk=/data/app/~~New==/pkg/base.apk");
+        assert_eq!(
+            apk_arg.to_str().unwrap(),
+            "--apk=/data/app/~~New==/pkg/base.apk"
+        );
         assert_eq!(user_arg.to_str().unwrap(), "--manager-user=10");
 
         assert!(build_handoff_args("/bad\0path", "/ok/base.apk", 0).is_none());
@@ -341,6 +353,7 @@ package:/data/app/~~abc==/kerneldroid.nightzuku-xyz==/base.apk
             OsString::from("--manager-user=notanumber"),
             OsString::from("--replace=1"),
             OsString::from("--replace=abc"),
+            OsString::from("--replace=4294967296"),
         ];
         let parsed_bad = parse_starter_args(bad_args);
         assert!(parsed_bad.apk_path.is_empty());

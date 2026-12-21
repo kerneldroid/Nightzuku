@@ -1,6 +1,6 @@
+use std::ffi::c_int;
 #[cfg(target_os = "android")]
 use std::ffi::{CString, c_char};
-use std::ffi::c_int;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -140,10 +140,17 @@ pub fn format_smart_snapshot(
     let pid = unsafe { libc::getpid() };
     let sdk = crate::android::api_level();
     let preview_sdk = crate::android::preview_api_level();
-    let release = crate::android::prop("ro.build.version.release").unwrap_or_else(|| "unknown".to_string());
-    let codename = crate::android::prop("ro.build.version.codename").unwrap_or_else(|| "REL".to_string());
-    let fingerprint = crate::android::prop("ro.build.fingerprint").unwrap_or_else(|| "unknown".to_string());
-    let sanitized_summary = summary.chars().take(2_000).collect::<String>().replace('\n', " ");
+    let release =
+        crate::android::prop("ro.build.version.release").unwrap_or_else(|| "unknown".to_string());
+    let codename =
+        crate::android::prop("ro.build.version.codename").unwrap_or_else(|| "REL".to_string());
+    let fingerprint =
+        crate::android::prop("ro.build.fingerprint").unwrap_or_else(|| "unknown".to_string());
+    let sanitized_summary = summary
+        .chars()
+        .take(2_000)
+        .collect::<String>()
+        .replace('\n', " ");
     let details = details.chars().take(16_000).collect::<String>();
     let sanitized_summary = sanitized_summary.trim();
 
@@ -280,7 +287,11 @@ fn rotate_spool_file(file: &mut File) {
         return;
     }
     let mut tail = Vec::with_capacity(RETAIN_SMART_LOG_BYTES);
-    if file.take(RETAIN_SMART_LOG_BYTES as u64).read_to_end(&mut tail).is_err() {
+    if file
+        .take(RETAIN_SMART_LOG_BYTES as u64)
+        .read_to_end(&mut tail)
+        .is_err()
+    {
         return;
     }
     // Align to the start of a complete snapshot block if possible
