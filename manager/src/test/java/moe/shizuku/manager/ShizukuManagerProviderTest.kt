@@ -152,6 +152,18 @@ class ShizukuManagerProviderTest {
         override fun getInterfaceDescriptor(): String = NightProtocol.DESCRIPTOR
 
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            if (code == NightProtocol.TRANSACTION_ATTACH) {
+                data.enforceInterface(NightProtocol.DESCRIPTOR)
+                reply?.writeNoException()
+                reply?.writeInt(NightProtocol.ATTACH_STATUS_OK)
+                reply?.writeInt(NightProtocol.PROTOCOL_VERSION)
+                reply?.writeInt(NightProtocol.MIN_PROTOCOL_VERSION)
+                reply?.writeInt(2000)
+                reply?.writeInt(NightProtocol.STATE_GRANTED)
+                reply?.writeInt(NightProtocol.DEFAULT_CAPABILITIES)
+                reply?.writeString("u:r:shell:s0")
+                return true
+            }
             if (code == 10002 || code == 9) {
                 attachUserServiceCalled = true
             }
