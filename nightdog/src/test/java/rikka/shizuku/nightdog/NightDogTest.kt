@@ -122,6 +122,7 @@ class NightDogTest {
         } else {
             shadowOf(looper).idle()
         }
+        NightDog.getHeartbeatLooperForTest()?.let { shadowOf(it).idle() }
     }
 
     @Test
@@ -300,5 +301,51 @@ class NightDogTest {
         assertTrue(terminatedPids.isEmpty())
         assertTrue(NightDog.isStarted())
         assertEquals(4, NightDog.getBoundServiceCount())
+    }
+
+    @Test
+    fun `lookup exceptions use bounded retries and optional services can arrive late`() {
+        registerServices()
+        val attempts = AtomicInteger()
+        NightDog.serviceLookup = { name ->
+            if (name == "package" && attempts.getAndIncrement() == 0) throw SecurityException()
+            services[name]?.binder
+        }
+        startWatchdog(pollIntervalMs = 5_000L)
+        assertEquals(3, NightDog.getBoundServiceCount())
+        idleWatchdog(2_000L)
+        services["permissionmgr"] = FakeServiceBinder()
+        idleWatchdog(3_000L)
+        assertEquals(listOf("package", "permissionmgr"), recoveredServices)
+        assertEquals(5, NightDog.getBoundServiceCount())
+    }
+
+    @Test
+    fun `late death from an earlier registration cannot detach the same binder after restart`() {
+        registerServices()
+        startWatchdog()
+        val old = services.getValue("activity").deathRecipient!!
+        NightDog.stop()
+        NightDog.beat()
+        assertEquals(0L, NightDog.getBeatCount())
+        startWatchdog()
+        old.binderDied()
+        idleWatchdog(3_000L)
+        assertEquals(4, NightDog.getBoundServiceCount())
+        assertEquals(0, NightDog.getTotalRebinds())
+    }
+
+    @Test
+    fun `heartbeat deadline runs independently of service worker and stop cancels fatal action`() {
+        registerServices()
+        startWatchdog(timeoutMs = 5_000L, onFatal = {
+            fatalReasons.add(it)
+            NightDog.stop()
+        })
+        val timer = NightDog.getHeartbeatLooperForTest()!!
+        assertFalse(timer === NightDog.getWatchdogLooperForTest())
+        shadowOf(timer).idleFor(Duration.ofSeconds(5))
+        assertEquals(1, fatalReasons.size)
+        assertTrue(terminatedPids.isEmpty())
     }
 }

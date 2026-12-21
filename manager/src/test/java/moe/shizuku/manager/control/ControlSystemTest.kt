@@ -858,15 +858,15 @@ class ControlSystemTest {
     @Test
     fun `NightDogClient startAdbRevive falls back to AdbBootStartScheduler when FGS start fails`() {
         try {
-            val scheduled = mutableListOf<Pair<Int, Boolean>>()
+            val scheduled = mutableListOf<Long>()
             moe.shizuku.manager.nightdog.NightDogClient.startDirectBootForRevive = { _, _ -> false }
-            moe.shizuku.manager.nightdog.NightDogClient.scheduleAdbJobForRevive = { _, bootCount, manual ->
-                scheduled.add(bootCount to manual)
+            moe.shizuku.manager.nightdog.NightDogClient.scheduleAdbJobForRevive = { _, ticket ->
+                scheduled.add(ticket)
                 true
             }
 
-            assertTrue(moe.shizuku.manager.nightdog.NightDogClient.startAdbRevive(context))
-            assertEquals(listOf(-1 to true), scheduled)
+            assertTrue(moe.shizuku.manager.nightdog.NightDogClient.startAdbRevive(context, 42L))
+            assertEquals(listOf(42L), scheduled)
         } finally {
             moe.shizuku.manager.nightdog.NightDogClient.resetReviveHooksForTesting()
         }

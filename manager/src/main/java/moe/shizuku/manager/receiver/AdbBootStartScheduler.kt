@@ -39,6 +39,7 @@ import moe.shizuku.manager.adb.AdbPortHistory
 import moe.shizuku.manager.adb.AdbPortScanner
 import moe.shizuku.manager.adb.AdbSettings
 import moe.shizuku.manager.adb.PreferenceAdbKeyStore
+import moe.shizuku.manager.nightdog.NightDogClient
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.utils.EnvironmentUtils
 import rikka.shizuku.Shizuku
@@ -62,6 +63,7 @@ import rikka.shizuku.Shizuku
 object AdbBootStartScheduler {
 
     const val JOB_ID_ADB_BOOT_START = 4210
+    internal const val EXTRA_REVIVE_ID = "nightdog_revive_id"
     internal const val EXTRA_BOOT_COUNT = "boot_count"
     internal const val EXTRA_MANUAL_CONTROL = "manual_control"
     private const val BACKOFF_INITIAL_MS = 15_000L
@@ -72,7 +74,8 @@ object AdbBootStartScheduler {
         context: Context,
         bootCount: Int,
         manualControl: Boolean = false,
-        minLatencyMs: Long = 0L
+        minLatencyMs: Long = 0L,
+        reviveId: Long? = null
     ): Boolean {
         val hasTcpPort = EnvironmentUtils.getAdbTcpPort() in 1..65535
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !hasTcpPort) {
@@ -82,6 +85,7 @@ object AdbBootStartScheduler {
         val scheduler = appCtx.getSystemService(JobScheduler::class.java) ?: return false
 
         val extras = PersistableBundle().apply {
+            reviveId?.let { putLong(EXTRA_REVIVE_ID, it) }
             putInt(EXTRA_BOOT_COUNT, bootCount)
             putInt(EXTRA_MANUAL_CONTROL, if (manualControl) 1 else 0)
         }
@@ -146,17 +150,21 @@ class AdbBootStartJobService : JobService() {
 
         val bootCount = params.extras.getInt(AdbBootStartScheduler.EXTRA_BOOT_COUNT, -1)
         val manualControl = params.extras.getInt(AdbBootStartScheduler.EXTRA_MANUAL_CONTROL, 0) == 1
+        val reviveId = params.extras.run {
+            if (containsKey(AdbBootStartScheduler.EXTRA_REVIVE_ID)) getLong(AdbBootStartScheduler.EXTRA_REVIVE_ID) else null
+        }
         activeJob?.cancel()
         activeJob = scope.launch {
             val outcome = try {
-                executeAdbStart(bootCount, manualControl)
+                if (reviveId != null && !NightDogClient.canRevive(reviveId)) Outcome.DONE
+                else executeAdbStart(bootCount, manualControl, reviveId)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
                 Log.w(AppConstants.TAG, "AdbBootStartJobService failed unexpectedly", t)
                 Outcome.RETRY
             }
-            jobFinished(params, outcome == Outcome.RETRY)
+            jobFinished(params, reviveId == null && outcome == Outcome.RETRY)
         }
         return true
     }
@@ -165,7 +173,7 @@ class AdbBootStartJobService : JobService() {
         activeJob?.cancel()
         activeJob = null
         // Reschedule if the network dropped or the system preempted the job before completion.
-        return !Shizuku.pingBinder()
+        return !params.extras.containsKey(AdbBootStartScheduler.EXTRA_REVIVE_ID) && !Shizuku.pingBinder()
     }
 
     override fun onDestroy() {
@@ -175,7 +183,7 @@ class AdbBootStartJobService : JobService() {
         scope.cancel()
     }
 
-    private suspend fun executeAdbStart(bootCount: Int, manualControl: Boolean = false): Outcome {
+    private suspend fun executeAdbStart(bootCount: Int, manualControl: Boolean, reviveId: Long?): Outcome {
         if (Shizuku.pingBinder()) {
             if (!manualControl) markBootHandled(bootCount)
             clearFallbackNotification()
@@ -191,7 +199,7 @@ class AdbBootStartJobService : JobService() {
         // Prefer direct TCP connection when `adb tcpip` is active (no TLS or mDNS required).
         val tcpPort = EnvironmentUtils.getAdbTcpPort()
         if (tcpPort in 1..65535) {
-            if (connectAndStartServer("127.0.0.1", tcpPort, requireTls = false)) {
+            if (connectAndStartServer("127.0.0.1", tcpPort, requireTls = false, reviveId = reviveId)) {
                 markBootHandled(bootCount)
                 clearFallbackNotification()
                 Log.i(AppConstants.TAG, "Nightzuku server started via ADB TCP on boot (127.0.0.1:$tcpPort)")
@@ -227,7 +235,7 @@ class AdbBootStartJobService : JobService() {
             }
             val (host, port) = probedEndpoint
             AdbPortHistory.record(this, port)
-            val started = connectAndStartServer(host, port, requireTls = true)
+            val started = connectAndStartServer(host, port, requireTls = true, reviveId = reviveId)
             return if (started) {
                 markBootHandled(bootCount)
                 clearFallbackNotification()
@@ -258,7 +266,7 @@ class AdbBootStartJobService : JobService() {
 
         val (host, port) = endpoint
         AdbPortHistory.record(this, port)
-        val started = connectAndStartServer(host, port, requireTls = true)
+        val started = connectAndStartServer(host, port, requireTls = true, reviveId = reviveId)
 
         return if (started) {
             markBootHandled(bootCount)
@@ -273,7 +281,8 @@ class AdbBootStartJobService : JobService() {
     private suspend fun connectAndStartServer(
         host: String,
         port: Int,
-        requireTls: Boolean
+        requireTls: Boolean,
+        reviveId: Long?
     ): Boolean {
         return try {
             val keystore = PreferenceAdbKeyStore(ShizukuSettings.getPreferences())
@@ -288,6 +297,7 @@ class AdbBootStartJobService : JobService() {
                     }
                     try {
                         client.connect()
+                        if (reviveId != null && !NightDogClient.canRevive(reviveId)) return true
                         client.shellCommand(Starter.internalCommand, null)
                         if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
                             val targetPort = ShizukuSettings.getAdbTcpPort()

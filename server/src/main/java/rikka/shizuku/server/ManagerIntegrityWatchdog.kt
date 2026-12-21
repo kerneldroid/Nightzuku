@@ -12,9 +12,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kerneldroid.nightzuku.util.PackageSignatureVerifier
+import kerneldroid.nightzuku.util.SmartLogEngine
 import rikka.shizuku.nightdog.NightDog
 import rikka.shizuku.server.util.Android17Compat
-import rikka.shizuku.server.util.ServerSmartLogCollector
 import rikka.shizuku.server.util.UsersCompat
 
 /**
@@ -52,6 +52,7 @@ internal class ManagerIntegrityWatchdog(
     private var packageReconcileTask: ScheduledFuture<*>? = null
     private val managerAbsentRecheckPending = AtomicBoolean(false)
     private val verifiedCache = AtomicReference<VerifiedCacheEntry?>(null)
+    @Volatile
     private var heartbeatRunnable: Runnable? = null
 
     private fun updateVerifiedCache(pi: PackageInfo?) {
@@ -267,16 +268,26 @@ internal class ManagerIntegrityWatchdog(
         )
     }
 
+    @Synchronized
     internal fun applyNightDogState(
         enabled: Boolean,
         onActivityServiceRecovered: () -> Unit,
         onReconcileAndDispatch: () -> Unit
     ) {
         val handler = mainHandler ?: return
+        if (enabled && heartbeatRunnable != null && NightDog.isStarted()) return
         heartbeatRunnable?.let { handler.removeCallbacks(it) }
         heartbeatRunnable = null
 
         if (enabled) {
+            val heartbeat = object : Runnable {
+                override fun run() {
+                    if (heartbeatRunnable !== this || !NightDog.isStarted()) return
+                    NightDog.beat()
+                    handler.postDelayed(this, HEARTBEAT_INTERVAL_MS)
+                }
+            }
+            heartbeatRunnable = heartbeat
             if (!NightDog.isStarted()) {
                 Service.LOGGER.i("Starting NightDog watchdog...")
                 NightDog.start(
@@ -284,12 +295,14 @@ internal class ManagerIntegrityWatchdog(
                     pollIntervalMs = NightDog.DEFAULT_POLL_INTERVAL_MS,
                     listener = object : NightDog.Listener {
                         override fun onServiceRecovered(name: String) {
+                            if (heartbeatRunnable !== heartbeat) return
                             Service.LOGGER.i("NightDog: system service '%s' recovered, refreshing bindings", name)
                             Android17Compat.invalidate(name)
                             if (name == Context.ACTIVITY_SERVICE) {
                                 UsersCompat.invalidateActivityManager()
                             }
                             handler.post {
+                                if (heartbeatRunnable !== heartbeat) return@post
                                 if (name == Context.ACTIVITY_SERVICE) {
                                     onActivityServiceRecovered()
                                 }
@@ -298,7 +311,7 @@ internal class ManagerIntegrityWatchdog(
                                         runCatching {
                                             packageReconcilerExecutor.execute {
                                                 try {
-                                                    onReconcileAndDispatch()
+                                                    if (heartbeatRunnable === heartbeat) onReconcileAndDispatch()
                                                 } catch (t: Throwable) {
                                                     Service.LOGGER.w(t, "Post-recovery reconciliation failed")
                                                 }
@@ -311,12 +324,18 @@ internal class ManagerIntegrityWatchdog(
 
                         override fun onFatalFault(reason: String) {
                             Service.LOGGER.e("NightDog detected fatal fault (%s), terminating server for recovery", reason)
-                            ServerSmartLogCollector.recordServerError(
-                                category = "NIGHTDOG_FATAL_FAULT",
-                                summary = "NightDog watchdog triggered server recovery due to fatal fault: $reason",
-                                extraDetails = "reason=$reason\n" +
-                                    "boundServices=${NightDog.getBoundServiceNames().joinToString()}\n" +
-                                    "totalRebinds=${NightDog.getTotalRebinds()}"
+                            // The normal error collector calls ActivityManager synchronously.
+                            // On a stall, leave the snapshot for the next server to ingest.
+                            SmartLogEngine.appendServerSnapshot(
+                                SmartLogEngine.SmartLogSnapshot(
+                                    source = "SERVER",
+                                    category = "NIGHTDOG_FATAL_FAULT",
+                                    severity = "ERROR",
+                                    summary = "NightDog triggered server recovery ($reason)",
+                                    details = "reason=$reason\n" +
+                                        "boundServices=${NightDog.getBoundServiceNames().joinToString()}\n" +
+                                        "totalRebinds=${NightDog.getTotalRebinds()}"
+                                )
                             )
                         }
                     }
@@ -324,14 +343,6 @@ internal class ManagerIntegrityWatchdog(
                 Service.LOGGER.i("NightDog watchdog started")
             }
 
-            val heartbeat = object : Runnable {
-                override fun run() {
-                    if (!NightDog.isStarted()) return
-                    NightDog.beat()
-                    handler.postDelayed(this, HEARTBEAT_INTERVAL_MS)
-                }
-            }
-            heartbeatRunnable = heartbeat
             NightDog.beat()
             handler.postDelayed(heartbeat, HEARTBEAT_INTERVAL_MS)
         } else {
@@ -342,6 +353,7 @@ internal class ManagerIntegrityWatchdog(
         }
     }
 
+    @Synchronized
     internal fun shutdown() {
         verifiedCache.set(null)
         heartbeatRunnable?.let { mainHandler?.removeCallbacks(it) }

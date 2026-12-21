@@ -4,40 +4,36 @@ import android.content.Context
 import android.os.Bundle
 import android.os.IBinder
 import android.os.Parcel
+import android.os.SystemClock
+import com.topjohnwu.superuser.Shell
+import java.util.concurrent.atomic.AtomicBoolean
+import kerneldroid.nightzuku.api.NightClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.ShizukuSettings.LaunchMethod
 import moe.shizuku.manager.adb.AdbSettings
 import moe.shizuku.manager.application
-import moe.shizuku.manager.utils.Logger.LOGGER
-import rikka.shizuku.Shizuku
-import rikka.shizuku.ShizukuApiConstants
-import rikka.shizuku.server.ServerConstants
-import java.util.concurrent.atomic.AtomicBoolean
-
-import android.os.SystemClock
-import com.topjohnwu.superuser.Shell
-import kerneldroid.nightzuku.api.NightClient
-import kotlinx.coroutines.delay
-import moe.shizuku.manager.ShizukuSettings.LaunchMethod
 import moe.shizuku.manager.receiver.AdbBootStartScheduler
 import moe.shizuku.manager.service.DirectBootStartService
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.utils.EnvironmentUtils
-import java.util.concurrent.atomic.AtomicInteger
+import moe.shizuku.manager.utils.Logger.LOGGER
+import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuApiConstants
+import rikka.shizuku.server.ServerConstants
 
 object NightDogClient {
 
     private const val KEY_NIGHTDOG_ENABLED = "nightdog_enabled"
     private const val KEY_NIGHTDOG_PENDING_SYNC = "nightdog_pending_sync"
     private const val NATIVE_BINDER_WAIT_MS = 3_000L
-    private const val REVIVE_COOLDOWN_MS = 15_000L
-    private const val MAX_CONSECUTIVE_REVIVES = 3
 
     data class ServerWatchdogStatus(
         val enabled: Boolean,
@@ -50,54 +46,51 @@ object NightDogClient {
     )
 
     private val initialized = AtomicBoolean(false)
-    private val intentionalStop = AtomicBoolean(false)
-    private val consecutiveRevives = AtomicInteger(0)
-    @Volatile
-    private var lastReviveAttemptMs = 0L
+    private val revive = RevivePolicy()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile
     private var appContext: Context? = null
 
-    internal var startDirectBootForRevive: (Context, Int) -> Boolean = { context, launchMode ->
-        DirectBootStartService.startManual(context, forceLaunchMode = launchMode)
-    }
+    internal var startDirectBootForRevive: (Context, Long) -> Boolean = ::startService
+    internal var scheduleAdbJobForRevive: (Context, Long) -> Boolean = ::scheduleJob
 
-    internal var scheduleAdbJobForRevive: (Context, Int, Boolean) -> Boolean = { context, bootCount, manual ->
-        AdbBootStartScheduler.schedule(context, bootCount = bootCount, manualControl = manual)
-    }
+    private fun startService(context: Context, ticket: Long) =
+        DirectBootStartService.start(context, manualControl = true, forceLaunchMode = LaunchMethod.ADB, reviveId = ticket)
+
+    private fun scheduleJob(context: Context, ticket: Long) =
+        AdbBootStartScheduler.schedule(context, bootCount = -1, manualControl = true, reviveId = ticket)
 
     internal fun resetReviveHooksForTesting() {
-        startDirectBootForRevive = { context, launchMode ->
-            DirectBootStartService.startManual(context, forceLaunchMode = launchMode)
-        }
-        scheduleAdbJobForRevive = { context, bootCount, manual ->
-            AdbBootStartScheduler.schedule(context, bootCount = bootCount, manualControl = manual)
-        }
+        startDirectBootForRevive = ::startService
+        scheduleAdbJobForRevive = ::scheduleJob
     }
 
-    internal fun startAdbRevive(context: Context): Boolean {
-        if (startDirectBootForRevive(context, LaunchMethod.ADB)) {
-            return true
-        }
-        LOGGER.w("NightDogClient: DirectBootStartService.startManual refused; falling back to AdbBootStartScheduler")
-        return scheduleAdbJobForRevive(context, -1, true)
-    }
+    internal fun startAdbRevive(context: Context, ticket: Long): Boolean =
+        startDirectBootForRevive(context, ticket) || scheduleAdbJobForRevive(context, ticket)
+
+    // The native and legacy endpoints can arrive in either order after a restart.
+    private fun serverAlive() = Shizuku.pingBinder() || NightClient.pingBinder()
+
+    internal fun canRevive(id: Long): Boolean =
+        revive.isCurrent(id) && cachedEnabled() && !serverAlive() && revive.isCurrent(id)
+
+    private fun cachedEnabled() = runCatching {
+        ShizukuSettings.getPreferences().getBoolean(KEY_NIGHTDOG_ENABLED, false)
+    }.getOrDefault(false)
 
     private val _watchdogStatus = MutableStateFlow<ServerWatchdogStatus?>(null)
     val watchdogStatus: StateFlow<ServerWatchdogStatus?> = _watchdogStatus.asStateFlow()
 
     @JvmStatic
     fun markIntentionalStop() {
-        intentionalStop.set(true)
+        revive.cancel()
     }
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        intentionalStop.set(false)
-        consecutiveRevives.set(0)
-        syncWithServer()
-        refreshWatchdogStatus()
+        revive.connected(SystemClock.elapsedRealtime())
         val ctx = resolveContext() ?: return@OnBinderReceivedListener
         scope.launch {
+            syncWithServer()
             // Wait for native NightClient wire to arrive so preProvisionForAutostart() and
             // disableWirelessAdb() do not race against legacy Shizuku wire delivery.
             waitForNativeBinder(NATIVE_BINDER_WAIT_MS)
@@ -112,35 +105,26 @@ object NightDogClient {
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         _watchdogStatus.value = null
-        if (intentionalStop.getAndSet(false)) {
-            return@OnBinderDeadListener
-        }
+        val ticket = revive.died(SystemClock.elapsedRealtime()) ?: return@OnBinderDeadListener
         val ctx = resolveContext() ?: return@OnBinderDeadListener
-        if (!isEnabled()) {
-            return@OnBinderDeadListener
-        }
-        val now = SystemClock.elapsedRealtime()
-        if (lastReviveAttemptMs > 0L && now - lastReviveAttemptMs < REVIVE_COOLDOWN_MS) {
-            return@OnBinderDeadListener
-        }
-        if (consecutiveRevives.incrementAndGet() > MAX_CONSECUTIVE_REVIVES) {
-            LOGGER.w("NightDogClient: max consecutive auto-revive attempts reached")
-            return@OnBinderDeadListener
-        }
-        lastReviveAttemptMs = now
+        if (!cachedEnabled()) return@OnBinderDeadListener
         scope.launch {
-            delay(1_500L)
-            if (Shizuku.pingBinder() || intentionalStop.get() || !isEnabled()) return@launch
-            val mode = ShizukuSettings.resolveBootLaunchMethod(EnvironmentUtils.isRooted())
-            LOGGER.i("NightDogClient: server died unexpectedly; attempting auto-revive (mode=%d)", mode)
-            if (mode == LaunchMethod.ROOT && EnvironmentUtils.isRooted()) {
-                runCatching {
-                    if (Shell.getShell().isRoot) {
+            delay(ticket.delayMs)
+            if (serverAlive() || !cachedEnabled()) return@launch
+            if (!revive.claim(ticket, SystemClock.elapsedRealtime())) return@launch
+            try {
+                val mode = ShizukuSettings.resolveBootLaunchMethod(EnvironmentUtils.isRooted())
+                if (!canRevive(ticket.id)) return@launch
+                LOGGER.i("NightDogClient: no Binder after native grace period, attempting recovery (mode=%d)", mode)
+                if (mode == LaunchMethod.ROOT) {
+                    if (Shell.getShell().isRoot && canRevive(ticket.id)) {
                         Shell.cmd(Starter.internalCommand).exec()
                     }
+                } else if (!startAdbRevive(ctx, ticket.id)) {
+                    LOGGER.w("NightDogClient: ADB recovery was not scheduled")
                 }
-            } else {
-                startAdbRevive(ctx)
+            } catch (e: Exception) {
+                LOGGER.w(e, "NightDogClient: recovery failed")
             }
         }
     }
@@ -168,6 +152,7 @@ object NightDogClient {
         return appContext ?: runCatching { application.applicationContext }.getOrNull()
     }
 
+    @Synchronized
     fun isEnabled(): Boolean {
         val prefs = try {
             ShizukuSettings.getPreferences()
@@ -182,13 +167,14 @@ object NightDogClient {
             return cached
         }
 
-        if (pendingSync && sendSetEnabledTransaction(binder, cached)) {
+        if (pendingSync) {
+            if (!sendSetEnabledTransaction(binder, cached) || Shizuku.getBinder() !== binder) return cached
             prefs?.edit()?.putBoolean(KEY_NIGHTDOG_PENDING_SYNC, false)?.apply()
-            refreshWatchdogStatus()
             return cached
         }
 
         val remoteEnabled = sendGetEnabledTransaction(binder) ?: return cached
+        if (Shizuku.getBinder() !== binder) return cached
         prefs?.edit()
             ?.putBoolean(KEY_NIGHTDOG_ENABLED, remoteEnabled)
             ?.putBoolean(KEY_NIGHTDOG_PENDING_SYNC, false)
@@ -196,7 +182,13 @@ object NightDogClient {
         return remoteEnabled
     }
 
+    @Synchronized
     fun setEnabled(enabled: Boolean): Boolean {
+        if (!enabled) {
+            revive.cancel()
+        } else if (Shizuku.pingBinder()) {
+            revive.connected(SystemClock.elapsedRealtime())
+        }
         val prefs = try {
             ShizukuSettings.getPreferences()
         } catch (_: Throwable) {
@@ -205,7 +197,7 @@ object NightDogClient {
 
         val binder = Shizuku.getBinder()
         val appliedToServer = if (binder != null && binder.pingBinder()) {
-            sendSetEnabledTransaction(binder, enabled)
+            sendSetEnabledTransaction(binder, enabled) && Shizuku.getBinder() === binder
         } else {
             false
         }
@@ -220,24 +212,8 @@ object NightDogClient {
     }
 
     fun syncWithServer() {
-        val prefs = try {
-            ShizukuSettings.getPreferences()
-        } catch (_: Throwable) {
-            return
-        }
-        val binder = Shizuku.getBinder()
-        if (binder == null || !binder.pingBinder()) return
-
-        val pendingSync = prefs.getBoolean(KEY_NIGHTDOG_PENDING_SYNC, false)
-        if (pendingSync) {
-            val desired = prefs.getBoolean(KEY_NIGHTDOG_ENABLED, false)
-            if (sendSetEnabledTransaction(binder, desired)) {
-                prefs.edit().putBoolean(KEY_NIGHTDOG_PENDING_SYNC, false).apply()
-            }
-        } else {
-            val remoteEnabled = sendGetEnabledTransaction(binder) ?: return
-            prefs.edit().putBoolean(KEY_NIGHTDOG_ENABLED, remoteEnabled).apply()
-        }
+        isEnabled() // Push a pending local toggle or update the cache from the new server.
+        refreshWatchdogStatus()
     }
 
     fun refreshWatchdogStatus(): ServerWatchdogStatus? {
@@ -247,6 +223,7 @@ object NightDogClient {
             return null
         }
         val status = sendGetStatusTransaction(binder)
+        if (Shizuku.getBinder() !== binder) return null
         _watchdogStatus.value = status
         return status
     }

@@ -29,6 +29,7 @@ interface ControlRuntime {
     fun isNightDogEnabled(): Boolean
     fun setNightDogEnabled(enabled: Boolean): Boolean
     fun startServer(context: Context, mode: String): Boolean
+    fun cancelPendingRevive() {}
     fun stopServer(pauseNightDog: Boolean): Boolean
     fun restartServer(context: Context, mode: String, pauseNightDog: Boolean): Boolean
 }
@@ -140,6 +141,8 @@ object NightzukuControlRuntime : ControlRuntime {
             startAdbWithFallback(context)
         }
     }
+
+    override fun cancelPendingRevive() = NightDogClient.markIntentionalStop()
 
     override fun stopServer(pauseNightDog: Boolean): Boolean {
         if (!isServerRunning()) return false
@@ -263,6 +266,7 @@ object ControlCommandExecutor {
 
             ControlProtocol.CMD_STOP -> {
                 if (!rt.isServerRunning()) {
+                    rt.cancelPendingRevive()
                     buildStatusBundle(
                         rt = rt,
                         ok = true,

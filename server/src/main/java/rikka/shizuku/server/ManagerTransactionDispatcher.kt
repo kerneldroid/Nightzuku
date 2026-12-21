@@ -55,8 +55,10 @@ internal class ManagerTransactionDispatcher(
                 data.enforceInterface(ShizukuApiConstants.BINDER_DESCRIPTOR)
                 val enabled = data.readInt() != 0
                 Service.LOGGER.i("setNightDogEnabled: %s", enabled)
-                service.configManager.setNightDogEnabled(enabled)
-                service.applyNightDogState(enabled)
+                synchronized(service.configManager) {
+                    service.configManager.setNightDogEnabled(enabled)
+                    service.applyNightDogState(enabled)
+                }
                 replyParcel.writeNoException()
                 return true
             }
@@ -78,14 +80,15 @@ internal class ManagerTransactionDispatcher(
                     return true
                 }
                 data.enforceInterface(ShizukuApiConstants.BINDER_DESCRIPTOR)
+                val services = ArrayList(NightDog.getBoundServiceNames())
                 val statusBundle = Bundle().apply {
                     putBoolean("enabled", service.configManager.getNightDogEnabled())
                     putBoolean("started", NightDog.isStarted())
-                    putInt("boundServicesCount", NightDog.getBoundServiceCount())
+                    putInt("boundServicesCount", services.size)
                     putInt("totalRebinds", NightDog.getTotalRebinds())
                     putLong("beatCount", NightDog.getBeatCount())
                     putLong("uptimeMs", NightDog.getUptimeMs())
-                    putStringArrayList("boundServices", ArrayList(NightDog.getBoundServiceNames()))
+                    putStringArrayList("boundServices", services)
                 }
                 replyParcel.writeNoException()
                 replyParcel.writeBundle(statusBundle)
