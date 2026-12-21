@@ -1,7 +1,7 @@
 mod cipher;
 mod spake;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -9,11 +9,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use jni::objects::{JByteArray, JClass, JObject};
-use jni::sys::{JNI_ERR, JNI_FALSE, JNI_TRUE, JNI_VERSION_1_6, jboolean, jbyteArray, jint, jlong, jstring};
+use jni::sys::{
+    JNI_ERR, JNI_FALSE, JNI_TRUE, JNI_VERSION_1_6, jboolean, jbyteArray, jint, jlong, jstring,
+};
 use jni::{JNIEnv, JavaVM, NativeMethod};
 use log::error;
 use rand::RngCore;
 use rand::rngs::OsRng;
+use zeroize::Zeroizing;
 
 use crate::cipher::PairingCipher;
 use crate::spake::{MESSAGE_SIZE, Spake2State, SpakeRole};
@@ -21,7 +24,7 @@ use crate::spake::{MESSAGE_SIZE, Spake2State, SpakeRole};
 const PAIRING_CONTEXT_CLASS: &str = "moe/shizuku/manager/adb/PairingContext";
 const MAX_DIAGNOSTIC_ENTRIES: usize = 32;
 
-static PAIRING_DIAGNOSTICS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static PAIRING_DIAGNOSTICS: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 static NEXT_CONTEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 static CONTEXT_REGISTRY: OnceLock<Mutex<HashMap<jlong, Arc<Mutex<PairingContext>>>>> =
     OnceLock::new();
@@ -41,23 +44,26 @@ pub(crate) fn record_pairing_diagnostic(stage: &str, detail: String) {
     );
     if let Ok(mut guard) = PAIRING_DIAGNOSTICS.lock() {
         if guard.len() >= MAX_DIAGNOSTIC_ENTRIES {
-            guard.remove(0);
+            guard.pop_front();
         }
-        guard.push(entry);
+        guard.push_back(entry);
     }
 }
 
 pub(crate) fn drain_pairing_diagnostics() -> String {
-    if let Ok(mut guard) = PAIRING_DIAGNOSTICS.lock() {
-        if guard.is_empty() {
-            return String::new();
+    let Ok(mut guard) = PAIRING_DIAGNOSTICS.lock() else {
+        return String::new();
+    };
+    let entries = std::mem::take(&mut *guard);
+    drop(guard);
+    let mut result = String::new();
+    for entry in entries {
+        if !result.is_empty() {
+            result.push('\n');
         }
-        let joined = guard.join("\n");
-        guard.clear();
-        joined
-    } else {
-        String::new()
+        result.push_str(&entry);
     }
+    result
 }
 
 #[derive(Debug)]
@@ -179,6 +185,28 @@ fn jni_catch_unwind<T>(default: T, f: impl FnOnce() -> T) -> T {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or(default)
 }
 
+// Match the fixed PeerInfo frame in AdbPairingClient.kt and reject malformed
+// lengths before copying Java arrays or acquiring a context mutex.
+const PEER_INFO_SIZE: usize = 8192;
+const TAG_SIZE: usize = 16;
+
+fn read_array(
+    env: &JNIEnv,
+    array: &JByteArray,
+    valid_len: std::ops::RangeInclusive<usize>,
+    stage: &str,
+) -> Option<Zeroizing<Vec<u8>>> {
+    let length = env.get_array_length(array).ok()? as usize;
+    if !valid_len.contains(&length) {
+        record_pairing_diagnostic(stage, format!("Invalid input length: {length}"));
+        return None;
+    }
+    env.convert_byte_array(array)
+        .map(Zeroizing::new)
+        .map_err(|e| record_pairing_diagnostic(stage, format!("JNI byte array read failed: {e}")))
+        .ok()
+}
+
 extern "system" fn native_constructor<'local>(
     env: JNIEnv<'local>,
     _class: JClass<'local>,
@@ -186,15 +214,8 @@ extern "system" fn native_constructor<'local>(
     password: JByteArray<'local>,
 ) -> jlong {
     jni_catch_unwind(0, || {
-        let password = match env.convert_byte_array(&password) {
-            Ok(value) => value,
-            Err(source) => {
-                record_pairing_diagnostic(
-                    "nativeConstructor",
-                    format!("Unable to read the pairing password byte array: {source}"),
-                );
-                return 0;
-            }
+        let Some(password) = read_array(&env, &password, 1..=1024, "nativeConstructor") else {
+            return 0;
         };
 
         let role = if is_client != 0 {
@@ -203,10 +224,13 @@ extern "system" fn native_constructor<'local>(
             SpakeRole::Server
         };
 
-        let mut random = [0_u8; 64];
-        OsRng.fill_bytes(&mut random);
+        let mut random = Zeroizing::new([0_u8; 64]);
+        if OsRng.try_fill_bytes(&mut *random).is_err() {
+            record_pairing_diagnostic("nativeConstructor", "OS random source unavailable".into());
+            return 0;
+        }
 
-        match Spake2State::start(role, &password, random) {
+        match Spake2State::start(role, &password, *random) {
             Ok((state, message)) => {
                 let context = PairingContext {
                     spake: Some(state),
@@ -289,28 +313,14 @@ extern "system" fn native_init_cipher<'local>(
             return JNI_FALSE;
         };
 
-        let their_msg = match env.convert_byte_array(&their_msg) {
-            Ok(value) => value,
-            Err(source) => {
-                record_pairing_diagnostic(
-                    "nativeInitCipher",
-                    format!("Unable to read peer SPAKE2 public key byte array: {source}"),
-                );
-                return JNI_FALSE;
-            }
-        };
-
-        if their_msg.len() > MESSAGE_SIZE {
-            record_pairing_diagnostic(
-                "nativeInitCipher",
-                format!(
-                    "Peer SPAKE2 message size [{}] exceeds max allowed size [{}]",
-                    their_msg.len(),
-                    MESSAGE_SIZE
-                ),
-            );
+        let Some(their_msg) = read_array(
+            &env,
+            &their_msg,
+            MESSAGE_SIZE..=MESSAGE_SIZE,
+            "nativeInitCipher",
+        ) else {
             return JNI_FALSE;
-        }
+        };
 
         let Ok(mut context) = context_lock.lock() else {
             record_pairing_diagnostic(
@@ -359,73 +369,64 @@ extern "system" fn native_init_cipher<'local>(
     .unwrap_or(JNI_FALSE)
 }
 
+fn process_frame(
+    env: JNIEnv,
+    ptr: jlong,
+    input: JByteArray,
+    stage: &str,
+    size: usize,
+    operation: fn(&mut PairingCipher, &[u8]) -> Result<Vec<u8>, PairingError>,
+) -> jbyteArray {
+    jni_catch_unwind(std::ptr::null_mut(), || {
+        let Some(context) = lookup_context(ptr) else {
+            record_pairing_diagnostic(stage, "Invalid or destroyed PairingContext".into());
+            return std::ptr::null_mut();
+        };
+        let Some(input) = read_array(&env, &input, size..=size, stage) else {
+            return std::ptr::null_mut();
+        };
+        let result = {
+            let Ok(mut context) = context.lock() else {
+                record_pairing_diagnostic(stage, "PairingContext mutex is poisoned".into());
+                return std::ptr::null_mut();
+            };
+            let Some(cipher) = context.cipher.as_mut() else {
+                record_pairing_diagnostic(stage, "Pairing cipher is not initialized".into());
+                return std::ptr::null_mut();
+            };
+            operation(cipher, &input)
+        };
+        let output = match result {
+            Ok(bytes) => Zeroizing::new(bytes),
+            Err(error) => {
+                record_pairing_diagnostic(stage, error.to_string());
+                return std::ptr::null_mut();
+            }
+        };
+        match env.byte_array_from_slice(&output) {
+            Ok(array) => array.into_raw(),
+            Err(error) => {
+                record_pairing_diagnostic(stage, format!("JNI byte array write failed: {error}"));
+                std::ptr::null_mut()
+            }
+        }
+    })
+}
+
 extern "system" fn native_encrypt<'local>(
     env: JNIEnv<'local>,
     _this: JObject<'local>,
     ptr: jlong,
     input: JByteArray<'local>,
 ) -> jbyteArray {
-    catch_unwind(AssertUnwindSafe(|| {
-        let Some(context_lock) = lookup_context(ptr) else {
-            record_pairing_diagnostic(
-                "nativeEncrypt",
-                format!("Invalid or destroyed PairingContext handle ({ptr})"),
-            );
-            return std::ptr::null_mut();
-        };
-
-        let input = match env.convert_byte_array(&input) {
-            Ok(value) => value,
-            Err(source) => {
-                record_pairing_diagnostic(
-                    "nativeEncrypt",
-                    format!("Unable to read plaintext byte array: {source}"),
-                );
-                return std::ptr::null_mut();
-            }
-        };
-
-        let result = {
-            let Ok(mut context) = context_lock.lock() else {
-                record_pairing_diagnostic(
-                    "nativeEncrypt",
-                    "PairingContext mutex is poisoned".to_string(),
-                );
-                return std::ptr::null_mut();
-            };
-
-            let Some(cipher) = context.cipher.as_mut() else {
-                record_pairing_diagnostic(
-                    "nativeEncrypt",
-                    "The AES-GCM cipher context is not initialized".to_string(),
-                );
-                return std::ptr::null_mut();
-            };
-
-            cipher.encrypt(&input)
-        };
-
-        match result {
-            Ok(output) => match env.byte_array_from_slice(&output) {
-                Ok(array) => array.into_raw(),
-                Err(source) => {
-                    record_pairing_diagnostic(
-                        "nativeEncrypt",
-                        format!("Unable to return ciphertext byte array to JVM: {source}"),
-                    );
-                    std::ptr::null_mut()
-                }
-            },
-            Err(err) => {
-                record_pairing_diagnostic(
-                    "nativeEncrypt",
-                    format!("AES-GCM encryption failed (in_len={}): {err}", input.len()),
-                );
-                std::ptr::null_mut()
-            }
-        }
-    }))
-    .unwrap_or(std::ptr::null_mut())
+    process_frame(
+        env,
+        ptr,
+        input,
+        "nativeEncrypt",
+        PEER_INFO_SIZE,
+        PairingCipher::encrypt,
+    )
 }
 
 extern "system" fn native_decrypt<'local>(
@@ -434,73 +435,21 @@ extern "system" fn native_decrypt<'local>(
     ptr: jlong,
     input: JByteArray<'local>,
 ) -> jbyteArray {
-    catch_unwind(AssertUnwindSafe(|| {
-        let Some(context_lock) = lookup_context(ptr) else {
-            record_pairing_diagnostic(
-                "nativeDecrypt",
-                format!("Invalid or destroyed PairingContext handle ({ptr})"),
-            );
-            return std::ptr::null_mut();
-        };
-
-        let input = match env.convert_byte_array(&input) {
-            Ok(value) => value,
-            Err(source) => {
-                record_pairing_diagnostic(
-                    "nativeDecrypt",
-                    format!("Unable to read ciphertext byte array: {source}"),
-                );
-                return std::ptr::null_mut();
-            }
-        };
-
-        let result = {
-            let Ok(mut context) = context_lock.lock() else {
-                record_pairing_diagnostic(
-                    "nativeDecrypt",
-                    "PairingContext mutex is poisoned".to_string(),
-                );
-                return std::ptr::null_mut();
-            };
-
-            let Some(cipher) = context.cipher.as_mut() else {
-                record_pairing_diagnostic(
-                    "nativeDecrypt",
-                    "The AES-GCM cipher context is not initialized".to_string(),
-                );
-                return std::ptr::null_mut();
-            };
-
-            cipher.decrypt(&input)
-        };
-
-        match result {
-            Ok(output) => match env.byte_array_from_slice(&output) {
-                Ok(array) => array.into_raw(),
-                Err(source) => {
-                    record_pairing_diagnostic(
-                        "nativeDecrypt",
-                        format!("Unable to return plaintext byte array to JVM: {source}"),
-                    );
-                    std::ptr::null_mut()
-                }
-            },
-            Err(err) => {
-                record_pairing_diagnostic(
-                    "nativeDecrypt",
-                    format!(
-                        "AES-GCM peer info decryption failed (in_len={}, reason={err}) — likely invalid pairing code or TLS exporter mismatch",
-                        input.len()
-                    ),
-                );
-                std::ptr::null_mut()
-            }
-        }
-    }))
-    .unwrap_or(std::ptr::null_mut())
+    process_frame(
+        env,
+        ptr,
+        input,
+        "nativeDecrypt",
+        PEER_INFO_SIZE + TAG_SIZE,
+        PairingCipher::decrypt,
+    )
 }
 
-extern "system" fn native_destroy<'local>(_env: JNIEnv<'local>, _this: JObject<'local>, ptr: jlong) {
+extern "system" fn native_destroy<'local>(
+    _env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    ptr: jlong,
+) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         let _ = remove_context(ptr);
     }));
@@ -600,7 +549,9 @@ mod tests {
     fn vector_random(offset: u8) -> [u8; 64] {
         let mut random = [0_u8; 64];
         for (index, byte) in random.iter_mut().enumerate() {
-            *byte = u8::try_from(index).expect("vector index fits").wrapping_add(offset);
+            *byte = u8::try_from(index)
+                .expect("vector index fits")
+                .wrapping_add(offset);
         }
         random
     }
@@ -674,10 +625,10 @@ mod tests {
     #[test]
     fn both_roles_derive_the_same_key() {
         let password = b"123456 plus tls exporter";
-        let (client, client_message) =
-            Spake2State::start(SpakeRole::Client, password, [0x11; 64]).expect("client should start");
-        let (server, server_message) =
-            Spake2State::start(SpakeRole::Server, password, [0x22; 64]).expect("server should start");
+        let (client, client_message) = Spake2State::start(SpakeRole::Client, password, [0x11; 64])
+            .expect("client should start");
+        let (server, server_message) = Spake2State::start(SpakeRole::Server, password, [0x22; 64])
+            .expect("server should start");
 
         let client_key = client
             .finish(&server_message)
@@ -761,7 +712,10 @@ mod tests {
         assert!(lookup_context(handle).is_some());
 
         assert!(remove_context(handle), "first destroy must remove handle");
-        assert!(!remove_context(handle), "second destroy must be a safe no-op");
+        assert!(
+            !remove_context(handle),
+            "second destroy must be a safe no-op"
+        );
         assert!(
             lookup_context(handle).is_none(),
             "destroyed handle must not resolve"

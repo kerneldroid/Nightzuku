@@ -184,7 +184,19 @@ pub extern "C" fn on_sigwinch(_sig: c_int) {
     if write_fd >= 0 {
         let byte: u8 = 1;
         unsafe {
+            // A full pipe coalesces notifications. Do not leak EAGAIN into the
+            // interrupted thread's syscall error handling.
+            #[cfg(target_os = "android")]
+            let errno = libc::__errno();
+            #[cfg(target_os = "linux")]
+            let errno = libc::__errno_location();
+            #[cfg(any(target_os = "android", target_os = "linux"))]
+            let saved = *errno;
             let _ = libc::write(write_fd, (&raw const byte).cast(), 1);
+            #[cfg(any(target_os = "android", target_os = "linux"))]
+            {
+                *errno = saved;
+            }
         }
     }
 }
@@ -201,10 +213,11 @@ pub fn wait_for_sigwinch() {
         events: libc::POLLIN,
         revents: 0,
     };
-    let _ = retry(|| unsafe { libc::poll(&raw mut pfd, 1, -1) });
-
-    let mut drain = [0u8; 64];
-    while unsafe { libc::read(read_fd, drain.as_mut_ptr().cast(), drain.len()) } > 0 {}
+    if retry(|| unsafe { libc::poll(&raw mut pfd, 1, -1) }) > 0 {
+        let mut drain = [0u8; 256];
+        while retry(|| unsafe { libc::read(read_fd, drain.as_mut_ptr().cast(), drain.len()) }) > 0 {
+        }
+    }
 }
 
 pub fn ploge(context: &str) {
@@ -258,19 +271,75 @@ pub fn restore_fd(fd: RawFd, termios: &libc::termios) {
     }
 }
 
-fn write_full(fd: RawFd, mut data: &[u8]) -> i32 {
+fn wait_ready(fd: RawFd, events: i16) -> bool {
+    let mut pfd = libc::pollfd {
+        fd,
+        events,
+        revents: 0,
+    };
+    retry(|| unsafe { libc::poll(&raw mut pfd, 1, -1) }) > 0 && pfd.revents & events != 0
+}
+
+fn write_full(fd: RawFd, mut data: &[u8]) -> bool {
     while !data.is_empty() {
-        let count = data.len().min(isize::MAX as usize);
-        let size = retry(|| unsafe { libc::write(fd, data.as_ptr().cast(), count) });
-
-        if size <= 0 {
-            return -1;
+        let size = retry(|| unsafe { libc::write(fd, data.as_ptr().cast(), data.len()) });
+        if size < 0 && current_errno() == libc::EAGAIN && wait_ready(fd, libc::POLLOUT) {
+            continue;
         }
-
+        if size <= 0 {
+            return false;
+        }
         data = &data[size as usize..];
     }
+    true
+}
 
-    0
+fn relay(input: RawFd, output: RawFd, watch_out: bool) -> bool {
+    if input < 0 {
+        return false;
+    }
+    let mut buffer = [0_u8; 8192];
+    let mut fds = [
+        libc::pollfd {
+            fd: input,
+            events: libc::POLLIN,
+            revents: 0,
+        },
+        // POLLERR, POLLHUP and POLLNVAL are always returned, even for events == 0.
+        libc::pollfd {
+            fd: output,
+            events: 0,
+            revents: 0,
+        },
+    ];
+    let watch = watch_out && output >= 0;
+    loop {
+        if watch {
+            if retry(|| unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) }) <= 0 || fds[1].revents != 0
+            {
+                return false;
+            }
+            // Drain buffered data even when the last writer has already closed.
+            if fds[0].revents & libc::POLLIN == 0 {
+                return fds[0].revents & libc::POLLHUP != 0;
+            }
+        }
+        let size = retry(|| unsafe { libc::read(input, buffer.as_mut_ptr().cast(), buffer.len()) });
+        if size == 0 {
+            return true;
+        }
+        if size < 0 {
+            let error = current_errno();
+            if error == libc::EAGAIN && (watch || wait_ready(input, libc::POLLIN)) {
+                continue;
+            }
+            // Linux PTY masters return EIO when the last slave closes.
+            return error == libc::EIO;
+        }
+        if output >= 0 && !write_full(output, &buffer[..size as usize]) {
+            return false;
+        }
+    }
 }
 
 pub fn transfer(
@@ -281,61 +350,7 @@ pub fn transfer(
     watch_out: bool,
     function: Option<Box<dyn FnOnce(bool) + Send>>,
 ) {
-    let mut buffer = [0_u8; 8192];
-    let mut failed = false;
-
-    loop {
-        if watch_out && output >= 0 {
-            let mut fds = [
-                libc::pollfd {
-                    fd: input,
-                    events: libc::POLLIN,
-                    revents: 0,
-                },
-                libc::pollfd {
-                    fd: output,
-                    events: libc::POLLERR | libc::POLLHUP | libc::POLLNVAL,
-                    revents: 0,
-                },
-            ];
-            let ready = retry(|| unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) });
-            if ready < 0 {
-                failed = true;
-                break;
-            }
-            if fds[0].revents & libc::POLLIN != 0 {
-                let size =
-                    retry(|| unsafe { libc::read(input, buffer.as_mut_ptr().cast(), buffer.len()) });
-                if size <= 0 {
-                    break;
-                }
-                if write_full(output, &buffer[..size as usize]) == -1 {
-                    failed = true;
-                    break;
-                }
-                continue;
-            }
-            if fds[1].revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
-                failed = true;
-                break;
-            }
-            if fds[0].revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
-                break;
-            }
-        } else {
-            let size =
-                retry(|| unsafe { libc::read(input, buffer.as_mut_ptr().cast(), buffer.len()) });
-
-            if size <= 0 {
-                break;
-            }
-
-            if output >= 0 && write_full(output, &buffer[..size as usize]) == -1 {
-                failed = true;
-                break;
-            }
-        }
-    }
+    let failed = !relay(input, output, watch_out);
 
     if close_in && input >= 0 {
         unsafe { libc::close(input) };
@@ -534,6 +549,30 @@ mod tests {
         });
         gate.wait();
         handle.join().unwrap();
+    }
+
+    #[test]
+    fn relay_drains_bytes_before_hangup_and_handles_nonblocking_backpressure() {
+        use std::fs::File;
+        use std::io::{Read, Write};
+        use std::os::fd::AsRawFd;
+        let source = PipePair::new_cloexec().unwrap();
+        let sink = PipePair::new_cloexec().unwrap();
+        assert_eq!(
+            unsafe { libc::fcntl(sink.write.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) },
+            0
+        );
+        let bytes = (0..=255u8).cycle().take(512 * 1024).collect::<Vec<_>>();
+        std::thread::scope(|scope| {
+            let data = &bytes;
+            scope.spawn(move || File::from(source.write).write_all(data).unwrap());
+            let task =
+                scope.spawn(move || relay(source.read.as_raw_fd(), sink.write.as_raw_fd(), true));
+            let mut received = Vec::new();
+            File::from(sink.read).read_to_end(&mut received).unwrap();
+            assert!(task.join().unwrap());
+            assert_eq!(received, bytes);
+        });
     }
 
     #[test]

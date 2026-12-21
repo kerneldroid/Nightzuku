@@ -57,23 +57,7 @@ private class PeerInfo(
         Log.d(TAG, "write PeerInfo ${toStringShort()}")
     }
 
-    override fun toString(): String {
-        return "PeerInfo(${toStringShort()})"
-    }
-
-    fun toStringShort(): String {
-        return "type=$type, dataSize=${data.size}"
-    }
-
-    companion object {
-
-        fun readFrom(buffer: ByteBuffer): PeerInfo {
-            val type = buffer.get()
-            val data = ByteArray(kMaxPeerInfoSize - 1)
-            buffer.get(data)
-            return PeerInfo(type, data)
-        }
-    }
+    private fun toStringShort(): String = "type=$type, dataSize=${data.size}"
 }
 
 private class PairingPacketHeader(
@@ -138,7 +122,12 @@ private class PairingContext private constructor(private var nativePtr: Long) {
     val msg: ByteArray
 
     init {
-        msg = nativeMsg(nativePtr)
+        try {
+            msg = checkNotNull(nativeMsg(nativePtr)) { "Pairing message unavailable" }
+        } catch (error: Throwable) {
+            destroy()
+            throw error
+        }
     }
 
     fun initCipher(theirMsg: ByteArray): Boolean = synchronized(nativeLock) {
@@ -163,7 +152,7 @@ private class PairingContext private constructor(private var nativePtr: Long) {
         nativeDestroy(ptr)
     }
 
-    private external fun nativeMsg(nativePtr: Long): ByteArray
+    private external fun nativeMsg(nativePtr: Long): ByteArray?
 
     private external fun nativeInitCipher(nativePtr: Long, theirMsg: ByteArray): Boolean
 
@@ -399,13 +388,12 @@ class AdbPairingClient(
         writeHeader(ourHeader, msg)
 
         val theirHeader = readHeader() ?: return false
-        if (theirHeader.type != PairingPacketHeader.Type.SPAKE2_MSG.value) return false
+        if (theirHeader.type != PairingPacketHeader.Type.SPAKE2_MSG.value || theirHeader.payload != size) return false
 
         val theirMessage = ByteArray(theirHeader.payload)
         requireInputStream().readFully(theirMessage)
 
-        if (!ctx.initCipher(theirMessage)) return false
-        return true
+        return ctx.initCipher(theirMessage)
     }
 
     private fun doExchangePeerInfo(): Boolean {
@@ -413,25 +401,29 @@ class AdbPairingClient(
         val buf = ByteBuffer.allocate(kMaxPeerInfoSize).order(ByteOrder.BIG_ENDIAN)
         peerInfo.writeTo(buf)
 
-        val outbuf = ctx.encrypt(buf.array()) ?: return false
+        val outbuf = try {
+            ctx.encrypt(buf.array()) ?: return false
+        } finally {
+            buf.array().fill(0)
+        }
 
         val ourHeader = createHeader(PairingPacketHeader.Type.PEER_INFO, outbuf.size)
         writeHeader(ourHeader, outbuf)
 
         val theirHeader = readHeader() ?: return false
-        if (theirHeader.type != PairingPacketHeader.Type.PEER_INFO.value) return false
+        if (theirHeader.type != PairingPacketHeader.Type.PEER_INFO.value || theirHeader.payload != outbuf.size) return false
 
         val theirMessage = ByteArray(theirHeader.payload)
         requireInputStream().readFully(theirMessage)
 
         val decrypted = ctx.decrypt(theirMessage) ?: throw AdbInvalidPairingCodeException()
-        if (decrypted.size != kMaxPeerInfoSize) {
-            Log.e(TAG, "Got size=${decrypted.size} PeerInfo.size=$kMaxPeerInfoSize")
-            return false
+        return try {
+            // A pairing server sends a fixed-size device GUID frame. Avoid copying
+            // the entire decrypted buffer into a second PeerInfo solely for logging.
+            decrypted.size == kMaxPeerInfoSize && decrypted[0] == PeerInfo.Type.ADB_DEVICE_GUID.value
+        } finally {
+            decrypted.fill(0)
         }
-        val theirPeerInfo = PeerInfo.readFrom(ByteBuffer.wrap(decrypted))
-        Log.d(TAG, theirPeerInfo.toString())
-        return true
     }
 
     override fun close() {

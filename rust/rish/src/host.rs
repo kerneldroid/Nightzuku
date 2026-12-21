@@ -97,8 +97,7 @@ fn int_array_4(
         return ptr::null_mut();
     };
 
-    if let Err(source) =
-        env.set_int_array_region(&array, 0, &[pid, stdin_fd, stdout_fd, stderr_fd])
+    if let Err(source) = env.set_int_array_region(&array, 0, &[pid, stdin_fd, stdout_fd, stderr_fd])
     {
         error!("Unable to write the spawnGroup result: {source}");
         return ptr::null_mut();
@@ -272,12 +271,7 @@ pub(crate) fn spawn_process_group_raw(
         ));
     }
 
-    Ok((
-        pid,
-        stdin_pipe.write,
-        stdout_pipe.read,
-        stderr_pipe.read,
-    ))
+    Ok((pid, stdin_pipe.write, stdout_pipe.read, stderr_pipe.read))
 }
 
 pub(crate) extern "system" fn native_spawn_group<'local>(
@@ -598,7 +592,14 @@ pub(crate) extern "system" fn native_start<'local>(
             pts::transfer_async(stdin_read_fd, dup_in.into_raw_fd(), None, true, true, false);
         } else if let Some(pipe) = stdin_pipe {
             drop(pipe.read);
-            pts::transfer_async(stdin_read_fd, pipe.write.into_raw_fd(), None, true, true, false);
+            pts::transfer_async(
+                stdin_read_fd,
+                pipe.write.into_raw_fd(),
+                None,
+                true,
+                true,
+                false,
+            );
         }
 
         if flags.has_out() {
