@@ -90,11 +90,18 @@ object ControlCrypto {
         command: String,
         timestampSec: Long,
         nonce: String,
-        mode: String? = null
+        mode: String? = null,
+        pauseNightDog: Boolean = true
     ): String {
         val normalizedCmd = command.trim().lowercase(Locale.ROOT)
         val normalizedMode = mode?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        return "$normalizedCmd|$timestampSec|$nonce|$normalizedMode"
+        val payload = "$normalizedCmd|$timestampSec|$nonce|$normalizedMode"
+        // The original four-field wire format always means the default (pause=true).
+        return if (!pauseNightDog && ControlProtocol.canPauseNightDog(normalizedCmd)) {
+            "$payload|pause_nightdog=false"
+        } else {
+            payload
+        }
     }
 
     fun verifyHmac(
@@ -103,11 +110,13 @@ object ControlCrypto {
         timestampSec: Long,
         nonce: String,
         mode: String?,
-        signatureHex: String?
+        signatureHex: String?,
+        pauseNightDog: Boolean = true
     ): Boolean {
-        if (signatureHex.isNullOrBlank()) return false
-        val expected = hmacSha256Hex(secret, canonicalPayload(command, timestampSec, nonce, mode))
-        return constantTimeEquals(expected, signatureHex.trim().lowercase(Locale.ROOT))
+        val signature = signatureHex?.trim() ?: return false
+        if (signature.length != 64) return false
+        val payload = canonicalPayload(command, timestampSec, nonce, mode, pauseNightDog)
+        return constantTimeEquals(hmacSha256Hex(secret, payload), signature.lowercase(Locale.ROOT))
     }
 
     fun encryptSecret(plaintext: String): String {

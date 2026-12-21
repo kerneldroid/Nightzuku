@@ -551,6 +551,84 @@ class ControlSystemTest {
     }
 
     @Test
+    fun `signed stop binds pause flag and only nightdog grants can persistently disable it`() {
+        ControlPolicyStore.updateConfig(context) {
+            it.copy(enabled = true, allowBroadcastIntents = true, requireHmacForIntents = true)
+        }
+        fun send(scopes: Set<String>, signedPause: Boolean, requestedPause: Boolean) {
+            val issued = ControlPolicyStore.createClient(
+                context = context, label = "Stop", scopes = scopes, issueSecret = true, hmacOnly = true
+            )
+            val now = System.currentTimeMillis() / 1000L
+            val nonce = ControlCrypto.generateNonce()
+            val payload = ControlCrypto.canonicalPayload("stop", now, nonce, "auto", signedPause)
+            assertEquals("stop|$now|$nonce|auto" + if (signedPause) "" else "|pause_nightdog=false", payload)
+            val intent = Intent(ControlProtocol.ACTION_CONTROL).apply {
+                putExtra(ControlProtocol.EXTRA_COMMAND, "stop")
+                putExtra(ControlProtocol.EXTRA_KEY_ID, issued.client.keyId)
+                putExtra(ControlProtocol.EXTRA_TIMESTAMP, now)
+                putExtra(ControlProtocol.EXTRA_NONCE, nonce)
+                putExtra(ControlProtocol.EXTRA_SIGNATURE, ControlCrypto.hmacSha256Hex(issued.rawSecret!!, payload))
+                putExtra(ControlProtocol.EXTRA_PAUSE_NIGHTDOG, requestedPause)
+            }
+            fakeRuntime.running = true
+            fakeRuntime.nightDogEnabled = true
+            NightControlReceiver().onReceive(context, intent)
+        }
+        val both = setOf(ControlProtocol.SCOPE_STOP, ControlProtocol.SCOPE_NIGHTDOG)
+        send(both, signedPause = true, requestedPause = false)
+        send(both, signedPause = false, requestedPause = true)
+        assertEquals(0, fakeRuntime.stopCount)
+        send(both, signedPause = false, requestedPause = false)
+        assertEquals(1, fakeRuntime.stopCount)
+        assertTrue(fakeRuntime.nightDogEnabled)
+        send(setOf(ControlProtocol.SCOPE_STOP), signedPause = true, requestedPause = true)
+        assertEquals(2, fakeRuntime.stopCount)
+        assertTrue(fakeRuntime.nightDogEnabled)
+        send(both, signedPause = true, requestedPause = true)
+        assertEquals(3, fakeRuntime.stopCount)
+        assertFalse(fakeRuntime.nightDogEnabled)
+    }
+
+    @Test
+    fun `signed provider restart verifies the pause flag against its challenge`() {
+        val issued = ControlPolicyStore.createClient(
+            context = context, label = "Restart", scopes = setOf(ControlProtocol.SCOPE_RESTART),
+            issueSecret = true, hmacOnly = true
+        )
+        fun verify(pause: Boolean): AuthDecision {
+            val challenge = ControlSecurityEngine.issueChallenge("com.example.runner", 100_000L)!!
+            val payload = "restart|100|${challenge.nonce}|adb|pause_nightdog=false"
+            return ControlSecurityEngine.verifyProviderCall(
+                config = ControlConfig(enabled = true),
+                clients = listOf(issued.client.copy(providerAllowed = true)),
+                callingUid = 10123, callingPackage = "com.example.runner", callerCertSha256 = null,
+                command = "restart", mode = "adb", keyId = issued.client.keyId,
+                nonce = challenge.nonce, timestampSec = 100L,
+                signatureHex = ControlCrypto.hmacSha256Hex(issued.rawSecret!!, payload),
+                nowMs = 100_000L, pauseNightDog = pause
+            )
+        }
+        assertEquals(ControlProtocol.CODE_INVALID_SIGNATURE, (verify(true) as AuthDecision.Denied).code)
+        assertTrue(verify(false) is AuthDecision.Allowed)
+    }
+
+    @Test
+    fun `signed nonces cannot contain field separators`() {
+        val issued = ControlPolicyStore.createClient(
+            context = context, label = "Signed", scopes = setOf(ControlProtocol.SCOPE_STATUS),
+            issueSecret = true, hmacOnly = true
+        )
+        val nonce = "too|many|fields"
+        val signature = ControlCrypto.hmacSha256Hex(issued.rawSecret!!, "status|100|$nonce|auto")
+        val result = ControlSecurityEngine.verifyIntentCall(
+            ControlConfig(enabled = true, allowBroadcastIntents = true), listOf(issued.client),
+            null, null, "status", "auto", issued.client.keyId, null, 100L, nonce, signature, 100_000L
+        )
+        assertEquals(ControlProtocol.CODE_REPLAY_DETECTED, (result as AuthDecision.Denied).code)
+    }
+
+    @Test
     fun `timestamp freshness rejects Long MIN_VALUE overflow without bypass`() {
         val config = ControlConfig(enabled = true, allowBroadcastIntents = true, requireHmacForIntents = true)
         val issued = ControlPolicyStore.createClient(

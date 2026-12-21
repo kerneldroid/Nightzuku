@@ -172,6 +172,7 @@ class NightControlProvider : ContentProvider() {
             keyId = keyId,
             nonce = nonce,
             timestampSec = timestamp,
+            pauseNightDog = pauseNightDog,
             signatureHex = signature
         )
 
@@ -195,7 +196,7 @@ class NightControlProvider : ContentProvider() {
                     config = config,
                     command = command,
                     mode = mode,
-                    pauseNightDog = pauseNightDog
+                    pauseNightDog = pauseNightDog && decision.mayPauseNightDog()
                 )
                 ControlPolicyStore.recordAudit(
                     context = ctx,

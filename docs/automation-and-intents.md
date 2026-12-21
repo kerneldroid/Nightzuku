@@ -27,7 +27,7 @@ Package-bound grants require the installed app's signing certificate. If an exis
 | Key storage | Per-client 256-bit secrets are encrypted at rest with Android Keystore AES-256-GCM and paired with SHA-256 verifiers. Raw secrets are shown once at creation/rotation. |
 | Scopes | Every grant/key is restricted to explicit scopes: `start`, `stop`, `restart`, `status`, `nightdog`. |
 | Constant-time checks | All HMAC digests, key verifiers, and signing-cert digests use `MessageDigest.isEqual`. |
-| Replay protection | Provider challenges expire after `30 s` and are single-use. Intent nonces (8–128 characters) are tracked for the full lifetime of the signed request. New signed requests are temporarily rate-limited when the replay cache is full. |
+| Replay protection | Provider challenges expire after `30 s` and are single-use. Intent nonces (8–128 characters, excluding `|` and control characters) are tracked for the full lifetime of the signed request. New signed requests are temporarily rate-limited when the replay cache is full. |
 | Brute-force lockout | `5` consecutive authentication failures within `5 min` lock the caller/key bucket with exponential backoff (`60 s` up to `15 min`). |
 | Reload | Tapping **Reload** in Settings re-reads policy and keys, re-syncs the receiver, and clears pending provider challenges and lockouts. Consumed intent nonces keep their expiration times. |
 
@@ -36,12 +36,18 @@ Package-bound grants require the installed app's signing certificate. If an exis
 | Command (`command`) | Required scope(s) | Optional extras | Description |
 | :--- | :--- | :--- | :--- |
 | `start` | `start` | `mode` (`auto` \| `root` \| `adb`) | Starts the server if stopped. |
-| `stop` | `stop` | `pause_nightdog` (`Boolean`, default `true`) | Stops the server; optionally disables NightDog first. |
+| `stop` | `stop` | `pause_nightdog` (`Boolean`, default `true`) | Stops the server and cancels pending recovery. Changing the NightDog setting also requires the `nightdog` scope. |
 | `restart` | `restart` | `mode`, `pause_nightdog` | Stops (if running) and starts the server. |
 | `toggle` | `start`, `stop` | `mode`, `pause_nightdog` | Stops if running; starts if stopped. |
 | `status` | `status` | — | Returns running state, UID, version, and NightDog state. |
 | `nightdog_enable` | `nightdog` | — | Enables NightDog watchdog. |
 | `nightdog_disable` | `nightdog` | — | Disables NightDog watchdog. |
+
+### NightDog and signed commands
+
+An intentional stop cancels pending recovery even if the server is already down. For `stop`, `restart` and `toggle`, only privileged Provider callers and clients with the `nightdog` scope can also disable the saved NightDog setting. Other callers keep their existing start and stop permissions.
+
+Both transports use the original four-field HMAC payload when `pause_nightdog` is omitted or true. To send `pause_nightdog=false` with a signed `stop`, `restart` or `toggle`, append the literal `|pause_nightdog=false` before computing the HMAC. For example, sign `stop|<timestamp>|<nonce>|auto|pause_nightdog=false`. Existing signed automations that explicitly send false must update their signature. The default mode is `auto`.
 
 ## App integration
 

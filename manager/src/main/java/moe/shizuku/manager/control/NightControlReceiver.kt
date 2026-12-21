@@ -60,6 +60,7 @@ class NightControlReceiver : BroadcastReceiver() {
             keyId = keyId,
             rawKey = rawKey,
             timestampSec = timestamp,
+            pauseNightDog = pauseNightDog,
             nonce = nonce,
             signatureHex = signature,
             enforceStrictSenderOnUnknown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
@@ -85,7 +86,7 @@ class NightControlReceiver : BroadcastReceiver() {
                     config = config,
                     command = command,
                     mode = mode,
-                    pauseNightDog = pauseNightDog
+                    pauseNightDog = pauseNightDog && decision.mayPauseNightDog()
                 )
                 ControlPolicyStore.recordAudit(
                     context = context,

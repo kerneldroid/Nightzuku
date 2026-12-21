@@ -145,6 +145,11 @@ object ControlProtocol {
         else -> null
     }
 
+    internal fun canPauseNightDog(command: String): Boolean = when (command) {
+        CMD_STOP, CMD_RESTART, CMD_TOGGLE -> true
+        else -> false
+    }
+
     fun normalizeMode(mode: String?): String = when (mode?.trim()?.lowercase()) {
         MODE_ROOT -> MODE_ROOT
         MODE_ADB -> MODE_ADB

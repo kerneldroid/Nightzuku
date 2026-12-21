@@ -12,7 +12,11 @@ sealed interface AuthDecision {
         val callerLabel: String,
         val client: ControlClient?,
         val isPrivilegedSystemCaller: Boolean = false
-    ) : AuthDecision
+    ) : AuthDecision {
+        // Stopping a server is distinct from persistently changing the watchdog preference.
+        fun mayPauseNightDog(): Boolean =
+            isPrivilegedSystemCaller || client?.scopes?.contains(ControlProtocol.SCOPE_NIGHTDOG) == true
+    }
 
     data class Denied(
         val code: String,
@@ -129,7 +133,8 @@ object ControlSecurityEngine {
         nonce: String?,
         timestampSec: Long?,
         signatureHex: String?,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        pauseNightDog: Boolean = true
     ): AuthDecision {
         val callerLabel = callingPackage ?: "uid:$callingUid"
 
@@ -238,7 +243,7 @@ object ControlSecurityEngine {
                 )
             }
             val secret = client.encryptedSecret?.let { ControlCrypto.decryptSecret(it) }
-            if (secret == null || !ControlCrypto.verifyHmac(secret, command, ts, challengeNonce, mode, signatureHex)) {
+            if (secret == null || !ControlCrypto.verifyHmac(secret, command, ts, challengeNonce, mode, signatureHex, pauseNightDog)) {
                 recordFailure(bucketKey, nowMs)
                 return AuthDecision.Denied(
                     code = ControlProtocol.CODE_INVALID_SIGNATURE,
@@ -276,7 +281,8 @@ object ControlSecurityEngine {
         nonce: String?,
         signatureHex: String?,
         nowMs: Long = System.currentTimeMillis(),
-        enforceStrictSenderOnUnknown: Boolean = false
+        enforceStrictSenderOnUnknown: Boolean = false,
+        pauseNightDog: Boolean = true
     ): AuthDecision {
         val initialLabel = sentFromPackage ?: "intent_anonymous"
 
@@ -390,16 +396,16 @@ object ControlSecurityEngine {
                 )
             }
             val intentNonce = nonce?.trim().orEmpty()
-            if (intentNonce.length !in 8..128) {
+            if (intentNonce.length !in 8..128 || intentNonce.any { it == '|' || it.isISOControl() }) {
                 recordFailure(client.keyId, nowMs)
                 return AuthDecision.Denied(
                     code = ControlProtocol.CODE_REPLAY_DETECTED,
-                    message = "Nonce must contain 8 to 128 characters",
+                    message = "Nonce must contain 8 to 128 characters without delimiters or control characters",
                     callerLabel = callerLabel
                 )
             }
             val secret = client.encryptedSecret?.let { ControlCrypto.decryptSecret(it) }
-            if (secret == null || !ControlCrypto.verifyHmac(secret, command, ts, intentNonce, mode, signatureHex)) {
+            if (secret == null || !ControlCrypto.verifyHmac(secret, command, ts, intentNonce, mode, signatureHex, pauseNightDog)) {
                 recordFailure(client.keyId, nowMs)
                 return AuthDecision.Denied(
                     code = ControlProtocol.CODE_INVALID_SIGNATURE,
