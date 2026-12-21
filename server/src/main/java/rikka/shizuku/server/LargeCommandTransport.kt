@@ -1,5 +1,6 @@
 package rikka.shizuku.server
 
+import android.os.SystemProperties
 import android.system.Os
 import java.io.File
 import java.nio.charset.StandardCharsets
@@ -7,14 +8,21 @@ import java.util.UUID
 import java.util.concurrent.CancellationException
 import moe.shizuku.starter.ArgvPayloadCodec
 import moe.shizuku.starter.ArgvTrampoline
+import moe.shizuku.starter.ServiceStarter
 import rikka.shizuku.server.util.Logger
 
 /**
  * Transparently lifts Linux/Android `execve()` command-line limits (`MAX_ARG_STRLEN` = 128 KiB,
- * conservative `ARG_MAX`) for `app_process` and `sh -c` invocations up to [MAX_EXTENDED_CMD_BYTES].
+ * conservative `ARG_MAX`) for `app_process` and `sh -c` invocations up to [MAX_EXTENDED_CMD_BYTES],
+ * and keeps `app_process` `/proc/<pid>/cmdline` below Samsung One UI's ~256-byte native stack
+ * buffer limit (Genymobile/scrcpy#7169, XRSec/Screen-Remote#24).
  *
- * - Normal commands below [SAFE_SINGLE_ARG_BYTES] / [SAFE_TOTAL_ARGV_BYTES] pass through untouched
- *   with zero I/O overhead.
+ * - On non-One UI systems, normal commands below [SAFE_SINGLE_ARG_BYTES] / [SAFE_TOTAL_ARGV_BYTES]
+ *   pass through untouched with zero I/O overhead.
+ * - On Samsung One UI (detected via `ro.build.version.oneui`, `ro.build.version.sep`, or
+ *   `ro.build.version.sem`), `app_process` invocations above [ONEUI_SAFE_APP_PROCESS_ARGV_BYTES]
+ *   move classpath flags into `CLASSPATH` and, when needed, pass `main` arguments through
+ *   [ArgvTrampoline] via [ArgvTrampoline.ARG_FILE_ENV] so `argv` stays well under 256 bytes.
  * - Oversized `app_process` / `app_process32` / `app_process64` invocations are transparently
  *   rewritten to boot [ArgvTrampoline] with a private `0600` binary payload file that is unlinked
  *   immediately upon hydration inside the child JVM.
@@ -33,6 +41,9 @@ object LargeCommandTransport {
     /** Safely below conservative Android ARG_MAX budgets (128 KiB). */
     const val SAFE_TOTAL_ARGV_BYTES = 112 * 1024
 
+    /** Conservative `app_process` argv budget on Samsung One UI (< 256-byte vendor stack buffer). */
+    const val ONEUI_SAFE_APP_PROCESS_ARGV_BYTES = ServiceStarter.COMPACT_APP_PROCESS_ARGV_BYTES
+
     /** Advertised maximum command-line payload supported by the server's out-of-band transport. */
     const val MAX_EXTENDED_CMD_BYTES = ArgvPayloadCodec.MAX_PAYLOAD_BYTES // 4 MiB
 
@@ -42,6 +53,39 @@ object LargeCommandTransport {
 
     private val APP_PROCESS_NAMES = setOf("app_process", "app_process32", "app_process64")
     private val SHELL_NAMES = setOf("sh", "mksh", "ash", "bash")
+
+    private val isSamsungOneUiCached: Boolean by lazy {
+        isOneUiProps(
+            readSystemProp("ro.build.version.oneui"),
+            readSystemProp("ro.build.version.sep"),
+            readSystemProp("ro.build.version.sem")
+        )
+    }
+
+    private fun readSystemProp(key: String): String? {
+        return try {
+            SystemProperties.get(key, "")
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    internal fun isOneUiProps(oneui: String?, sep: String?, sem: String?): Boolean {
+        return listOf(oneui, sep, sem).any { raw ->
+            val value = raw?.trim()?.toIntOrNull() ?: 0
+            value > 0
+        }
+    }
+
+    /**
+     * Returns true only on Samsung One UI / SEM builds where vendor native media libraries copy
+     * `/proc/self/cmdline` into a ~256-byte stack buffer. Non-One UI ROMs (including AOSP/LineageOS
+     * on Samsung hardware) return false and stay on the direct inline launch path.
+     */
+    @JvmStatic
+    fun isCompactAppProcessArgvRequired(): Boolean = isSamsungOneUiCached
+
+    private fun isAppProcessBinary(binary: String): Boolean = File(binary).name in APP_PROCESS_NAMES
 
     data class PreparedCommand(
         val cmd: Array<String>,
@@ -64,6 +108,11 @@ object LargeCommandTransport {
         val mainArgs: Array<String>
     )
 
+    private data class StrippedClasspath(
+        val vmOptions: List<String>,
+        val extractedClasspath: String?
+    )
+
     @JvmStatic
     fun totalArgvBytes(cmd: Array<String>): Int {
         var total = 0
@@ -74,7 +123,11 @@ object LargeCommandTransport {
     }
 
     @JvmStatic
-    fun needsTransport(cmd: Array<String>): Boolean {
+    @JvmOverloads
+    fun needsTransport(
+        cmd: Array<String>,
+        compactAppProcessArgv: Boolean = isCompactAppProcessArgvRequired()
+    ): Boolean {
         var total = 0
         for (arg in cmd) {
             val len = arg.toByteArray(StandardCharsets.UTF_8).size
@@ -82,17 +135,35 @@ object LargeCommandTransport {
             total += len + 1
             if (total > SAFE_TOTAL_ARGV_BYTES) return true
         }
+        if (compactAppProcessArgv && cmd.isNotEmpty() && isAppProcessBinary(cmd[0]) &&
+            total > ONEUI_SAFE_APP_PROCESS_ARGV_BYTES
+        ) {
+            return true
+        }
         return false
     }
 
+    internal fun writeArgvPayload(
+        targetClass: String,
+        args: Array<String>,
+        spoolDirOverride: File? = null
+    ): File {
+        val dir = resolveSpoolDir(spoolDirOverride)
+        val payloadFile = File(dir, "argv_${UUID.randomUUID()}.bin")
+        ArgvPayloadCodec.write(payloadFile, targetClass, args)
+        return payloadFile
+    }
+
     @JvmStatic
+    @JvmOverloads
     fun prepare(
         cmd: Array<String>,
         env: Array<String>?,
         managerApkPath: String?,
-        spoolDirOverride: File? = null
+        spoolDirOverride: File? = null,
+        compactAppProcessArgv: Boolean = isCompactAppProcessArgvRequired()
     ): PreparedCommand {
-        if (cmd.isEmpty() || !needsTransport(cmd)) {
+        if (cmd.isEmpty() || !needsTransport(cmd, compactAppProcessArgv)) {
             return PreparedCommand(cmd, env, null)
         }
 
@@ -104,10 +175,37 @@ object LargeCommandTransport {
         }
 
         val binaryName = File(cmd[0]).name
-        if (binaryName in APP_PROCESS_NAMES && !managerApkPath.isNullOrBlank()) {
+        if (binaryName in APP_PROCESS_NAMES) {
             val parsed = parseAppProcessCommand(cmd)
             if (parsed != null && parsed.mainClass != ArgvTrampoline::class.java.name) {
-                return prepareAppProcessTrampoline(parsed, env, managerApkPath, spoolDirOverride)
+                if (compactAppProcessArgv) {
+                    val stripped = stripClasspathVmOptions(parsed.vmOptions)
+                    if (stripped.extractedClasspath != null) {
+                        val inlineCmd = buildAppProcessCmd(
+                            binary = parsed.binary,
+                            vmOptions = stripped.vmOptions,
+                            parentDir = parsed.parentDir,
+                            appProcessOptions = parsed.appProcessOptions,
+                            mainClass = parsed.mainClass,
+                            mainArgs = parsed.mainArgs
+                        )
+                        if (fitsWithinStandardLimits(inlineCmd) &&
+                            totalArgvBytes(inlineCmd) <= ONEUI_SAFE_APP_PROCESS_ARGV_BYTES
+                        ) {
+                            val updatedEnv = upsertEnv(env, mapOf("CLASSPATH" to stripped.extractedClasspath))
+                            return PreparedCommand(inlineCmd, updatedEnv, null)
+                        }
+                    }
+                }
+                if (!managerApkPath.isNullOrBlank()) {
+                    return prepareAppProcessTrampoline(
+                        parsed,
+                        env,
+                        managerApkPath,
+                        spoolDirOverride,
+                        compactAppProcessArgv
+                    )
+                }
             }
         }
 
@@ -116,6 +214,17 @@ object LargeCommandTransport {
         }
 
         return PreparedCommand(cmd, env, null)
+    }
+
+    private fun fitsWithinStandardLimits(cmd: Array<String>): Boolean {
+        var total = 0
+        for (arg in cmd) {
+            val len = arg.toByteArray(StandardCharsets.UTF_8).size
+            if (len > SAFE_SINGLE_ARG_BYTES) return false
+            total += len + 1
+            if (total > SAFE_TOTAL_ARGV_BYTES) return false
+        }
+        return true
     }
 
     internal fun parseAppProcessCommand(cmd: Array<String>): ParsedAppProcess? {
@@ -155,15 +264,88 @@ object LargeCommandTransport {
         )
     }
 
+    private fun stripClasspathVmOptions(vmOptions: List<String>): StrippedClasspath {
+        val remaining = ArrayList<String>(vmOptions.size)
+        var extracted: String? = null
+        var idx = 0
+        while (idx < vmOptions.size) {
+            val opt = vmOptions[idx]
+            when {
+                opt.startsWith("-Djava.class.path=") -> {
+                    extracted = opt.substring("-Djava.class.path=".length)
+                }
+                (opt == "-cp" || opt == "-classpath") && idx + 1 < vmOptions.size -> {
+                    extracted = vmOptions[idx + 1]
+                    idx++
+                }
+                else -> remaining.add(opt)
+            }
+            idx++
+        }
+        return StrippedClasspath(remaining, extracted)
+    }
+
+    private fun buildAppProcessCmd(
+        binary: String,
+        vmOptions: List<String>,
+        parentDir: String,
+        appProcessOptions: List<String>,
+        mainClass: String,
+        mainArgs: Array<String>
+    ): Array<String> {
+        val out = ArrayList<String>(2 + vmOptions.size + appProcessOptions.size + mainArgs.size)
+        out.add(binary)
+        out.addAll(vmOptions)
+        out.add(parentDir)
+        out.addAll(appProcessOptions)
+        out.add(mainClass)
+        out.addAll(mainArgs)
+        return out.toTypedArray()
+    }
+
     private fun prepareAppProcessTrampoline(
         parsed: ParsedAppProcess,
         env: Array<String>?,
         managerApkPath: String,
-        spoolDirOverride: File?
+        spoolDirOverride: File?,
+        compactArgv: Boolean
     ): PreparedCommand {
-        val dir = resolveSpoolDir(spoolDirOverride)
-        val payloadFile = File(dir, "argv_${UUID.randomUUID()}.bin")
-        ArgvPayloadCodec.write(payloadFile, parsed.mainClass, parsed.mainArgs)
+        val payloadFile = writeArgvPayload(parsed.mainClass, parsed.mainArgs, spoolDirOverride)
+
+        if (compactArgv) {
+            // Keep /proc/<pid>/cmdline minimal on One UI: move classpath and payload path to env.
+            val stripped = stripClasspathVmOptions(parsed.vmOptions)
+            val envWithClasspath = if (stripped.extractedClasspath != null) {
+                upsertEnv(
+                    env,
+                    mapOf(
+                        "CLASSPATH" to appendClasspath(stripped.extractedClasspath, managerApkPath),
+                        ArgvTrampoline.ARG_FILE_ENV to payloadFile.absolutePath
+                    )
+                )
+            } else {
+                upsertEnv(
+                    patchClasspathEnv(env, managerApkPath),
+                    mapOf(ArgvTrampoline.ARG_FILE_ENV to payloadFile.absolutePath)
+                )
+            }
+
+            val rewritten = buildAppProcessCmd(
+                binary = parsed.binary,
+                vmOptions = stripped.vmOptions,
+                parentDir = parsed.parentDir,
+                appProcessOptions = parsed.appProcessOptions,
+                mainClass = ArgvTrampoline::class.java.name,
+                mainArgs = emptyArray()
+            )
+            LOGGER.d(
+                "Rewrote compact app_process command (%s, %d args) via %s",
+                parsed.mainClass,
+                parsed.mainArgs.size,
+                payloadFile.name
+            )
+            return PreparedCommand(rewritten, envWithClasspath, payloadFile)
+        }
 
         val updatedVmOptions = ArrayList<String>(parsed.vmOptions.size + 1)
         var patchedClasspathFlag = false
@@ -270,6 +452,20 @@ object LargeCommandTransport {
             base[cpIdx] = "CLASSPATH=${appendClasspath(existing, managerApkPath)}"
         } else {
             base.add("CLASSPATH=$managerApkPath")
+        }
+        return base.toTypedArray()
+    }
+
+    private fun upsertEnv(env: Array<String>?, updates: Map<String, String>): Array<String> {
+        val base = env?.toMutableList() ?: System.getenv().entries.map { "${it.key}=${it.value}" }.toMutableList()
+        for ((key, value) in updates) {
+            val prefix = "$key="
+            val idx = base.indexOfFirst { it.startsWith(prefix) }
+            if (idx >= 0) {
+                base[idx] = "$prefix$value"
+            } else {
+                base.add("$prefix$value")
+            }
         }
         return base.toTypedArray()
     }

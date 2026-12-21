@@ -157,4 +157,132 @@ class LargeCommandTransportTest {
             spoolDirOverride = tempFolder.root
         )
     }
+
+    @Test
+    fun `isOneUiProps detects Samsung One UI framework properties without false positives`() {
+        assertFalse(LargeCommandTransport.isOneUiProps(null, null, null))
+        assertFalse(LargeCommandTransport.isOneUiProps("", "0", "invalid"))
+        assertTrue(LargeCommandTransport.isOneUiProps("60100", null, null))
+        assertTrue(LargeCommandTransport.isOneUiProps(null, "120100", null))
+        assertTrue(LargeCommandTransport.isOneUiProps(null, null, "3001"))
+    }
+
+    @Test
+    fun `scrcpy-length app_process command stays untouched on non-One UI and compacts under 200 bytes on One UI`() {
+        val scrcpyCmd = arrayOf(
+            "app_process",
+            "/",
+            "com.genymobile.scrcpy.Server",
+            "5.0.1",
+            "scid=1ca3fe48",
+            "log_level=debug",
+            "video_bit_rate=40000000",
+            "max_fps=15",
+            "video_codec=h264",
+            "stay_awake=false",
+            "power_off_on_close=false",
+            "tunnel_forward=true",
+            "send_device_meta=true",
+            "send_stream_meta=true",
+            "send_frame_meta=true",
+            "send_dummy_byte=true",
+            "display_id=0",
+            "clipboard_autosync=false",
+            "cleanup=false",
+            "video_encoder=OMX.Exynos.AVC.Encoder",
+            "audio=false"
+        )
+        val env = arrayOf("CLASSPATH=/data/local/tmp/scrcpy-server.jar")
+        val managerApk = "/data/app/~~abc==/kerneldroid.nightzuku-xyz==/base.apk"
+        assertTrue("Fixture must exceed Samsung 256-byte threshold", LargeCommandTransport.totalArgvBytes(scrcpyCmd) > 256)
+
+        val nonOneUi = LargeCommandTransport.prepare(
+            cmd = scrcpyCmd,
+            env = env,
+            managerApkPath = managerApk,
+            spoolDirOverride = tempFolder.root,
+            compactAppProcessArgv = false
+        )
+        assertArrayEquals(scrcpyCmd, nonOneUi.cmd)
+        assertArrayEquals(env, nonOneUi.env)
+        assertNull(nonOneUi.cleanupFile)
+
+        val oneUi = LargeCommandTransport.prepare(
+            cmd = scrcpyCmd,
+            env = env,
+            managerApkPath = managerApk,
+            spoolDirOverride = tempFolder.root,
+            compactAppProcessArgv = true
+        )
+        assertNotNull(oneUi.cleanupFile)
+        assertTrue(
+            "Compact One UI argv must stay well under 256 bytes (got ${LargeCommandTransport.totalArgvBytes(oneUi.cmd)})",
+            LargeCommandTransport.totalArgvBytes(oneUi.cmd) <= LargeCommandTransport.ONEUI_SAFE_APP_PROCESS_ARGV_BYTES
+        )
+        assertArrayEquals(
+            arrayOf("app_process", "/", ArgvTrampoline::class.java.name),
+            oneUi.cmd
+        )
+
+        val envMap = oneUi.env!!.associate { entry ->
+            val eq = entry.indexOf('=')
+            entry.substring(0, eq) to entry.substring(eq + 1)
+        }
+        assertEquals("/data/local/tmp/scrcpy-server.jar:$managerApk", envMap["CLASSPATH"])
+        val payloadPath = envMap[ArgvTrampoline.ARG_FILE_ENV]
+        assertNotNull(payloadPath)
+
+        val decoded = ArgvPayloadCodec.readAndDelete(payloadPath!!)
+        assertEquals("com.genymobile.scrcpy.Server", decoded.targetClass)
+        assertArrayEquals(scrcpyCmd.copyOfRange(3, scrcpyCmd.size), decoded.args)
+        assertFalse(File(payloadPath).exists())
+    }
+
+    @Test
+    fun `One UI moves -Djava_class_path to CLASSPATH without trampoline when resulting argv fits`() {
+        val longApk = "/data/app/~~abcdefghijklmnopqrstuvwxyz==/com.example.client-1234567890abcdef==/base.apk"
+        val cmd = arrayOf(
+            "/system/bin/app_process",
+            "-Djava.class.path=$longApk",
+            "/system/bin",
+            "--nice-name=client:tool",
+            "com.example.client.Tool",
+            "--mode=fast"
+        )
+        assertTrue(LargeCommandTransport.totalArgvBytes(cmd) > LargeCommandTransport.ONEUI_SAFE_APP_PROCESS_ARGV_BYTES)
+
+        val prepared = LargeCommandTransport.prepare(
+            cmd = cmd,
+            env = arrayOf("EXISTING=1"),
+            managerApkPath = "/data/app/kerneldroid.nightzuku/base.apk",
+            spoolDirOverride = tempFolder.root,
+            compactAppProcessArgv = true
+        )
+
+        assertNull("No spool file needed when moving CLASSPATH alone fits", prepared.cleanupFile)
+        assertTrue(
+            LargeCommandTransport.totalArgvBytes(prepared.cmd) <= LargeCommandTransport.ONEUI_SAFE_APP_PROCESS_ARGV_BYTES
+        )
+        assertArrayEquals(
+            arrayOf("/system/bin/app_process", "/system/bin", "--nice-name=client:tool", "com.example.client.Tool", "--mode=fast"),
+            prepared.cmd
+        )
+        val preparedEnv = requireNotNull(prepared.env)
+        assertTrue(preparedEnv.contains("EXISTING=1"))
+        assertTrue(preparedEnv.contains("CLASSPATH=$longApk"))
+    }
+
+    @Test
+    fun `One UI compact mode does not rewrite short shell commands`() {
+        val cmd = arrayOf("/system/bin/sh", "-c", "echo " + "x".repeat(300))
+        val prepared = LargeCommandTransport.prepare(
+            cmd = cmd,
+            env = null,
+            managerApkPath = "/data/app/kerneldroid.nightzuku/base.apk",
+            spoolDirOverride = tempFolder.root,
+            compactAppProcessArgv = true
+        )
+        assertArrayEquals(cmd, prepared.cmd)
+        assertNull(prepared.cleanupFile)
+    }
 }

@@ -50,6 +50,52 @@ object ServiceStarter {
         return "'" + arg.replace("'", "'\\''") + "'"
     }
 
+    /**
+     * Conservative `/proc/<pid>/cmdline` budget for Samsung One UI devices where native vendor
+     * media libraries copy `/proc/self/cmdline` into a ~256-byte stack buffer
+     * (see Genymobile/scrcpy#7169, XRSec/Screen-Remote#24).
+     */
+    const val COMPACT_APP_PROCESS_ARGV_BYTES = 200
+
+    private fun argvByteLength(args: List<String>): Int {
+        var total = 0
+        for (arg in args) {
+            total += arg.toByteArray(Charsets.UTF_8).size + 1
+        }
+        return total
+    }
+
+    @JvmStatic
+    @JvmOverloads
+    fun userServiceArgs(
+        token: String,
+        packageName: String,
+        classname: String,
+        processNameSuffix: String,
+        callingUid: Int,
+        debug: Boolean,
+        expectedSigners: Set<String> = emptySet(),
+        managerPackage: String = DEFAULT_MANAGER_PACKAGE,
+        includeDebugName: Boolean = debug
+    ): Array<String> {
+        val processName = String.format("%s:%s", packageName, processNameSuffix)
+        val args = ArrayList<String>(7)
+        args.add("--token=$token")
+        args.add("--package=$packageName")
+        args.add("--class=$classname")
+        args.add("--uid=$callingUid")
+        if (expectedSigners.isNotEmpty()) {
+            args.add("--signers=${expectedSigners.joinToString(",")}")
+        }
+        if (managerPackage.isNotBlank()) {
+            args.add("--manager=$managerPackage")
+        }
+        if (includeDebugName) {
+            args.add("--debug-name=$processName")
+        }
+        return args.toTypedArray()
+    }
+
     @JvmStatic
     @JvmOverloads
     fun commandForUserService(
@@ -62,9 +108,39 @@ object ServiceStarter {
         callingUid: Int,
         debug: Boolean,
         expectedSigners: Set<String> = emptySet(),
-        managerPackage: String = DEFAULT_MANAGER_PACKAGE
+        managerPackage: String = DEFAULT_MANAGER_PACKAGE,
+        argvFilePath: String? = null
     ): String {
         val processName = String.format("%s:%s", packageName, processNameSuffix)
+        if (!argvFilePath.isNullOrBlank()) {
+            val niceNameOpt = "--nice-name=$processName"
+            val candidateArgv = ArrayList<String>(8).apply {
+                add(appProcess)
+                if (debug) addAll(DEBUG_ARGS.split(' '))
+                add("/system/bin")
+                add(niceNameOpt)
+                add(ServiceStarter::class.java.name)
+            }
+            val includeNiceName = argvByteLength(candidateArgv) <= COMPACT_APP_PROCESS_ARGV_BYTES
+            val niceNameSegment = if (includeNiceName) {
+                " --nice-name=" + escapeShellArg(processName)
+            } else {
+                ""
+            }
+            val escapedArgvFile = escapeShellArg(argvFilePath)
+            return String.format(
+                Locale.ENGLISH,
+                "(CLASSPATH=%s %s=%s %s%s /system/bin%s %s || rm -f -- %s)&",
+                escapeShellArg(managerApkPath),
+                ArgvTrampoline.ARG_FILE_ENV,
+                escapedArgvFile,
+                appProcess,
+                if (debug) " $DEBUG_ARGS" else "",
+                niceNameSegment,
+                ServiceStarter::class.java.name,
+                escapedArgvFile
+            )
+        }
         val signersArg = if (expectedSigners.isNotEmpty()) {
             " --signers=" + escapeShellArg(expectedSigners.joinToString(","))
         } else {
@@ -103,6 +179,7 @@ object ServiceStarter {
         val effectiveArgs = run {
             val argvFile = args.firstOrNull { it.startsWith(ArgvTrampoline.ARG_FILE_PREFIX) }
                 ?.substring(ArgvTrampoline.ARG_FILE_PREFIX.length)
+                ?: System.getenv(ArgvTrampoline.ARG_FILE_ENV)
             if (!argvFile.isNullOrBlank()) {
                 try {
                     ArgvPayloadCodec.readAndDelete(argvFile).args

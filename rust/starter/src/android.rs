@@ -54,3 +54,32 @@ pub fn preview_api_level() -> c_int {
     PREVIEW_API_LEVEL.store(level, Ordering::Relaxed);
     level
 }
+
+pub(crate) fn is_one_ui_props(oneui: Option<&str>, sep: Option<&str>, sem: Option<&str>) -> bool {
+    [oneui, sep, sem]
+        .into_iter()
+        .flatten()
+        .any(|value| atoi(value.trim().as_bytes()) > 0)
+}
+
+pub fn is_one_ui() -> bool {
+    is_one_ui_props(
+        prop("ro.build.version.oneui").as_deref(),
+        prop("ro.build.version.sep").as_deref(),
+        prop("ro.build.version.sem").as_deref(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_ui_detection_matches_samsung_framework_props_only() {
+        assert!(!is_one_ui_props(None, None, None));
+        assert!(!is_one_ui_props(Some(""), Some("0"), Some("abc")));
+        assert!(is_one_ui_props(Some("60100"), None, None));
+        assert!(is_one_ui_props(None, Some("120100"), None));
+        assert!(is_one_ui_props(None, None, Some("3001")));
+    }
+}

@@ -12,13 +12,15 @@ import java.lang.reflect.Modifier
 object ArgvTrampoline {
 
     const val ARG_FILE_PREFIX = "--argv-file="
+    const val ARG_FILE_ENV = "NIGHTZUKU_ARGV_FILE"
 
     @JvmStatic
     fun main(args: Array<String>) {
         val argvFilePath = args.firstOrNull { it.startsWith(ARG_FILE_PREFIX) }
             ?.substring(ARG_FILE_PREFIX.length)
+            ?: System.getenv(ARG_FILE_ENV)
         if (argvFilePath.isNullOrBlank()) {
-            System.err.println("ArgvTrampoline: missing $ARG_FILE_PREFIX argument")
+            System.err.println("ArgvTrampoline: missing $ARG_FILE_PREFIX argument or $ARG_FILE_ENV env")
             System.exit(2)
             return
         }

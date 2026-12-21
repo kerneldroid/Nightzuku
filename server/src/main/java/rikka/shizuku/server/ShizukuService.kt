@@ -642,7 +642,9 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         fun main(args: Array<String>) {
             DdmHandleAppName.setAppName("shizuku_server", 0)
             HiddenApiIntrospector.exemptHiddenApis()
-            RishConfig.setLibraryPath(System.getProperty("shizuku.library.path"))
+            RishConfig.setLibraryPath(
+                System.getProperty("shizuku.library.path") ?: System.getenv("SHIZUKU_LIBRARY_PATH")
+            )
 
             waitSystemService(Context.USER_SERVICE)
             waitSystemService("package")

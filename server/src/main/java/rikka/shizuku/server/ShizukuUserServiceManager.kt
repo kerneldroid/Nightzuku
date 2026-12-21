@@ -202,9 +202,37 @@ class ShizukuUserServiceManager : UserServiceManager() {
         if (use32Bits && File("/system/bin/app_process32").exists()) {
             appProcess = "/system/bin/app_process32"
         }
+        val managerApkPath = resolveVerifiedManagerApkPath()
+        val argvFilePath = if (LargeCommandTransport.isCompactAppProcessArgvRequired()) {
+            val serviceArgs = ServiceStarter.userServiceArgs(
+                token = token,
+                packageName = packageName,
+                classname = classname,
+                processNameSuffix = processNameSuffix,
+                callingUid = callingUid,
+                debug = debug,
+                expectedSigners = baseline.certDigests,
+                managerPackage = ManagerIdentity.packageName,
+                includeDebugName = true
+            )
+            try {
+                LargeCommandTransport.writeArgvPayload(ServiceStarter::class.java.name, serviceArgs).absolutePath
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                UserServiceManager.LOGGER.w(
+                    t,
+                    "Failed to spool compact UserService argv payload for %s, falling back to inline argv",
+                    packageName
+                )
+                null
+            }
+        } else {
+            null
+        }
         return ServiceStarter.commandForUserService(
             appProcess,
-            resolveVerifiedManagerApkPath(),
+            managerApkPath,
             token,
             packageName,
             classname,
@@ -212,7 +240,8 @@ class ShizukuUserServiceManager : UserServiceManager() {
             callingUid,
             debug,
             baseline.certDigests,
-            ManagerIdentity.packageName
+            ManagerIdentity.packageName,
+            argvFilePath
         )
     }
 

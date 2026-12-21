@@ -122,6 +122,29 @@ fn push_debug_vm_params(argv: &mut Vec<CString>) {
     }
 }
 
+fn build_server_argv(
+    dex_path: &str,
+    lib_path: &str,
+    main_class: &str,
+    process_name: &str,
+    compact_cmdline: bool,
+) -> Vec<CString> {
+    let mut argv = Vec::with_capacity(8);
+    argv.push(c_arg("/system/bin/app_process"));
+    if !compact_cmdline {
+        argv.push(c_arg(&format!("-Djava.class.path={dex_path}")));
+        argv.push(c_arg(&format!("-Dshizuku.library.path={lib_path}")));
+    }
+    #[cfg(debug_assertions)]
+    push_debug_vm_params(&mut argv);
+    argv.push(c_arg("/system/bin"));
+    argv.push(c_arg(&format!("--nice-name={process_name}")));
+    argv.push(c_arg(main_class));
+    #[cfg(debug_assertions)]
+    argv.push(c_arg("--debug"));
+    argv
+}
+
 fn run_server(dex_path: &str, main_class: &str, process_name: &str) {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
@@ -152,18 +175,23 @@ fn run_server(dex_path: &str, main_class: &str, process_name: &str) {
 
     let lib_path = format!("{}/lib/{}", handoff::dirname(dex_path), ABI);
 
-    let mut argv = Vec::with_capacity(8);
-    argv.push(c_arg("/system/bin/app_process"));
-    argv.push(c_arg(&format!("-Djava.class.path={dex_path}")));
-    argv.push(c_arg(&format!("-Dshizuku.library.path={lib_path}")));
-    #[cfg(debug_assertions)]
-    push_debug_vm_params(&mut argv);
-    argv.push(c_arg("/system/bin"));
-    argv.push(c_arg(&format!("--nice-name={process_name}")));
-    argv.push(c_arg(main_class));
-    #[cfg(debug_assertions)]
-    argv.push(c_arg("--debug"));
+    // On Samsung One UI, vendor media libraries copy /proc/self/cmdline into a ~256-byte
+    // stack buffer (Genymobile/scrcpy#7169). CLASSPATH is already exported above, so moving
+    // shizuku.library.path to SHIZUKU_LIBRARY_PATH keeps shizuku_server's argv compact.
+    let compact_cmdline = if android::is_one_ui() {
+        match CString::new(lib_path.as_str()) {
+            Ok(lib_cstr) => {
+                // SAFETY: Both pointers are valid NUL-terminated C strings; called in the
+                // single-threaded forked child immediately before execvp.
+                unsafe { libc::setenv(c"SHIZUKU_LIBRARY_PATH".as_ptr(), lib_cstr.as_ptr(), 1) == 0 }
+            }
+            Err(_) => false,
+        }
+    } else {
+        false
+    };
 
+    let argv = build_server_argv(dex_path, &lib_path, main_class, process_name, compact_cmdline);
     let mut argv_ptrs: Vec<*const c_char> = argv.iter().map(|entry| entry.as_ptr()).collect();
     argv_ptrs.push(ptr::null());
 
@@ -855,5 +883,29 @@ Users:
         assert!(!b64.is_empty());
         assert!(!b64.contains(' '));
         assert!(!b64.contains('\n'));
+    }
+
+    #[test]
+    fn test_build_server_argv_compact_keeps_cmdline_under_oneui_limit() {
+        let dex_path = "/data/app/~~abcdefghijklmnopqrstuv==/kerneldroid.nightzuku-1234567890abcdefghij==/base.apk";
+        let lib_path = "/data/app/~~abcdefghijklmnopqrstuv==/kerneldroid.nightzuku-1234567890abcdefghij==/lib/arm64";
+
+        let standard = build_server_argv(dex_path, lib_path, SERVER_CLASS_PATH, SERVER_NAME, false);
+        let standard_strs: Vec<&str> = standard.iter().map(|s| s.to_str().unwrap()).collect();
+        assert!(standard_strs.contains(&format!("-Djava.class.path={dex_path}").as_str()));
+        assert!(standard_strs.contains(&format!("-Dshizuku.library.path={lib_path}").as_str()));
+
+        let compact = build_server_argv(dex_path, lib_path, SERVER_CLASS_PATH, SERVER_NAME, true);
+        let compact_strs: Vec<&str> = compact.iter().map(|s| s.to_str().unwrap()).collect();
+        assert!(!compact_strs.iter().any(|s| s.starts_with("-Djava.class.path=")));
+        assert!(!compact_strs.iter().any(|s| s.starts_with("-Dshizuku.library.path=")));
+        assert!(compact_strs.contains(&"--nice-name=shizuku_server"));
+        assert!(compact_strs.contains(&SERVER_CLASS_PATH));
+
+        let cmdline_bytes: usize = compact.iter().map(|s| s.as_bytes_with_nul().len()).sum();
+        assert!(
+            cmdline_bytes < 256,
+            "compact server cmdline ({cmdline_bytes} bytes) must stay below 256 bytes"
+        );
     }
 }
