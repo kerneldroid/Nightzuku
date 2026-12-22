@@ -382,6 +382,13 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         permissionCoordinator.setAccessPaused(paused)
     }
 
+    internal fun exitForOfflineSession(reason: Int) {
+        integrityWatchdog.shutdown()
+        userServiceManager.setAccessPaused(true)
+        nightEndpoint.shutdown()
+        System.exit(reason)
+    }
+
     override fun exit() {
         enforceManagerPermission("exit")
         Service.LOGGER.i("exit")
@@ -640,6 +647,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
 
         @JvmStatic
         fun main(args: Array<String>) {
+            OfflineSession.initialize()
             DdmHandleAppName.setAppName("shizuku_server", 0)
             HiddenApiIntrospector.exemptHiddenApis()
             RishConfig.setLibraryPath(

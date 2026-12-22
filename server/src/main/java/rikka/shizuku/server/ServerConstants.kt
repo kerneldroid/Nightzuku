@@ -32,4 +32,13 @@ object ServerConstants {
     const val BINDER_TRANSACTION_getSecurityPolicy = 10017
     const val BINDER_TRANSACTION_setSecurityPolicy = 10018
     const val BINDER_TRANSACTION_getDeviceUsers = 10019
+    const val BINDER_TRANSACTION_prepareOffline = 10020
+    const val BINDER_TRANSACTION_commitOffline = 10021
+
+    // Matches rust/starter/src/session.rs. These codes are only used on a planned exit.
+    const val OFFLINE_RESTART = 76
+    const val OFFLINE_15_MIN = 77
+    const val OFFLINE_1_HOUR = 78
+    const val OFFLINE_6_HOURS = 79
+    const val OFFLINE_SESSION = 80
 }

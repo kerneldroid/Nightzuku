@@ -17,7 +17,7 @@ import rikka.shizuku.server.util.UserHandleCompat
 
 /**
  * Dispatches custom Nightzuku manager and server control Binder transactions
- * ([ServerConstants.BINDER_TRANSACTION_getApplications]..[ServerConstants.BINDER_TRANSACTION_getDeviceUsers]).
+ * ([ServerConstants.BINDER_TRANSACTION_getApplications]..[ServerConstants.BINDER_TRANSACTION_commitOffline]).
  */
 internal class ManagerTransactionDispatcher(
     private val service: ShizukuService
@@ -25,6 +25,25 @@ internal class ManagerTransactionDispatcher(
 
     internal fun dispatch(code: Int, data: Parcel, reply: Parcel?): Boolean {
         when (code) {
+            ServerConstants.BINDER_TRANSACTION_prepareOffline,
+            ServerConstants.BINDER_TRANSACTION_commitOffline -> {
+                data.enforceInterface(ShizukuApiConstants.BINDER_DESCRIPTOR)
+                if (!service.checkCallerManagerPermission("offlineRestart", Binder.getCallingUid(), Binder.getCallingPid()) ||
+                    !service.verifyManagerSignature(forceFresh = true)
+                ) {
+                    throw SecurityException("Manager identity required")
+                }
+                if (code == ServerConstants.BINDER_TRANSACTION_prepareOffline) {
+                    if (reply == null || data.dataAvail() != 0) return true
+                    OfflineSession.prepare(reply)
+                } else {
+                    if (data.dataAvail() != 12) return true
+                    val ticket = data.readLong()
+                    val reason = data.readInt()
+                    if (OfflineSession.claim(ticket, reason)) service.exitForOfflineSession(reason)
+                }
+                return true
+            }
             ServerConstants.BINDER_TRANSACTION_getApplications -> {
                 val replyParcel = reply ?: return true
                 val callingUid = Binder.getCallingUid()

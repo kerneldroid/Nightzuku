@@ -104,6 +104,8 @@ class NightServiceEndpoint(
     @Throws(RemoteException::class)
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
         when (code) {
+            ServerConstants.BINDER_TRANSACTION_prepareOffline,
+            ServerConstants.BINDER_TRANSACTION_commitOffline -> return service.onTransact(code, data, reply, flags)
             INTERFACE_TRANSACTION -> {
                 reply?.writeString(NightProtocol.DESCRIPTOR)
                 return true

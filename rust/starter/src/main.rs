@@ -6,6 +6,7 @@ mod logging;
 mod misc;
 mod proc_scan;
 mod selinux;
+mod session;
 mod startup;
 
 use std::ffi::{CStr, CString, c_char, c_int};
@@ -243,6 +244,13 @@ fn supervise_server(
             }
         }
 
+        // A missing channel disables offline actions without breaking ordinary startup.
+        let channel = if unsafe { libc::geteuid() } == 2000 {
+            session::channel().ok()
+        } else {
+            None
+        };
+        let apk_identity = std::fs::metadata(&current_path).ok();
         let pid = unsafe { libc::fork() };
         if pid == -1 {
             logging::loge("fatal: can't fork shizuku_server");
@@ -255,9 +263,17 @@ fn supervise_server(
                 libc::chdir(c"/".as_ptr());
             }
             detach_stdio_to_dev_null();
+            // SAFETY: the forked native child is single-threaded.
+            unsafe { std::env::remove_var("NIGHTZUKU_SESSION_FDS") };
+            if let Some((_, client)) = &channel {
+                if let Err(error) = client.inherit() {
+                    logging::logw(&format!("session channel unavailable: {error}"));
+                }
+            }
             run_server(&current_path, main_class, process_name, startup);
         }
 
+        let supervisor = channel.map(|(parent, _)| parent);
         let started_at = Instant::now();
         if let Some(writer) = startup.take() {
             drop(writer);
@@ -301,6 +317,29 @@ fn supervise_server(
         if !killed_by_signal && exit_code == EXIT_MANAGER_APP_NOT_FOUND {
             logging::logw("manager application not found, stopping supervisor without restart");
             exit(0);
+        }
+
+        if let Some(duration) = session::timeout(exit_code) {
+            use std::os::unix::fs::MetadataExt;
+            let Some(parent) = supervisor else { exit(0) };
+            if !parent.wait(duration).unwrap_or(false) {
+                exit(0);
+            }
+            // A normal start may replace this supervisor. Serialize the next fork with it.
+            let Some(lock) = lock::acquire_startup_lock(logging::manager_package()) else {
+                exit(0)
+            };
+            let (Some(old), Ok(now)) = (apk_identity, std::fs::metadata(&current_path)) else {
+                exit(0)
+            };
+            if (old.dev(), old.ino(), old.ctime(), old.ctime_nsec())
+                != (now.dev(), now.ino(), now.ctime(), now.ctime_nsec())
+            {
+                logging::logw("ending offline session after APK change");
+                exit(0);
+            }
+            startup_lock_fd = Some(lock);
+            continue;
         }
 
         // Seamless in-place APK update handoff (planned exit 75 or crash caused by old APK removal).
