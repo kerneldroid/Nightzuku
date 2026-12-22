@@ -114,6 +114,9 @@
     <string name="home_terminal_description">Запускайте команды через Nightzuku в терминале на ваш выбор</string>
     <string name="terminal_tutorial_1">Экспортируйте файлы в удобное место. Вы получите два файла: %1$s и %2$s.</string>
     <string name="terminal_tutorial_1_description">Если в выбранной папке уже есть файлы с такими именами, они будут удалены.\n\nЭкспорт использует SAF (Storage Access Framework). Известно, что MIUI ломает функции SAF. Если вы используете MIUI, возможно, придётся извлечь файл из APK Nightzuku или скачать с GitHub.</string>
+    <string name="terminal_export_complete">Оба файла экспортированы.</string>
+    <string name="terminal_export_conflict">Файл или папка с таким именем уже есть. Выберите другую папку.</string>
+    <string name="terminal_export_failed">Экспорт не завершён. Проверьте папку перед повторной попыткой.</string>
     <string name="terminal_export_files">Экспорт файлов</string>
     <string name="terminal_tutorial_2">Откройте и отредактируйте %1$s в любом текстовом редакторе.</string>
     <string name="terminal_tutorial_2_description">Например, чтобы использовать Nightzuku в %1$s, замените %2$s на %3$s (%4$s — имя пакета %1$s).</string>

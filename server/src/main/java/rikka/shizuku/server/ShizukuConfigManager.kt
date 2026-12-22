@@ -368,6 +368,14 @@ class ShizukuConfigManager : ConfigManager() {
         return null
     }
 
+    /** Snapshot for the management list only; authorization always reads the live config. */
+    @Synchronized
+    internal fun applicationListIndex(): ApplicationListIndex = ApplicationListIndex().also { index ->
+        for (entry in config.packages.orEmpty()) {
+            index.recordFirst(entry.uid, entry.flags and ConfigManager.MASK_PERMISSION, entry.packages)
+        }
+    }
+
     @Synchronized
     override fun find(uid: Int): ShizukuConfig.PackageEntry? {
         return findLocked(uid)

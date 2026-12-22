@@ -31,29 +31,24 @@ internal object BinderDelivery {
             users.add(userId)
         }
 
-        for (user in users) {
-            for (pi in InstalledPackagesCompat.getInstalledPackagesNoThrow(
+        val index = service.configManager.applicationListIndex()
+        forEachQueriedProfile(users, { user ->
+            InstalledPackagesCompat.getInstalledPackagesResult(
                 (PackageManager.GET_META_DATA or PackageManager.GET_PERMISSIONS).toLong(), user
-            )) {
+            )
+        }) { packages ->
+            for (pi in packages) {
                 if (ManagerIdentity.packageName == pi.packageName) continue
                 val applicationInfo = pi.applicationInfo ?: continue
 
                 val uid = applicationInfo.uid
-                var flags = 0
-                val entry = service.configManager.find(uid)
-                if (entry != null) {
-                    val entryPackages = entry.packages
-                    if (entryPackages != null && !entryPackages.contains(pi.packageName)) {
-                        continue
-                    }
-                    flags = entry.flags and ConfigManager.MASK_PERMISSION
-                }
+                val flags = index.flagsForListing(uid, pi.packageName) ?: continue
 
                 if (flags != 0 || service.isTemporaryGrantActive(uid)) {
                     list.add(pi)
-                } else if (ClientRouting.route(pi) != null) {
+                } else {
+                    val wire = ClientRouting.route(pi) ?: continue
                     val metaData = applicationInfo.metaData
-                    val wire = ClientRouting.route(pi)
                     if (wire == ClientRouting.Wire.NIGHTZUKU ||
                         (metaData != null && metaData.getBoolean("moe.shizuku.client.V3_SUPPORT", false))
                     ) {

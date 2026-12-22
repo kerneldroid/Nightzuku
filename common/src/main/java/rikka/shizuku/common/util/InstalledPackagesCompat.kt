@@ -51,15 +51,15 @@ object InstalledPackagesCompat {
     private val getListMethods = ConcurrentHashMap<Class<*>, Method>()
 
     @JvmStatic
-    fun getInstalledPackagesNoThrow(flags: Long, userId: Int): List<PackageInfo> {
-        return try {
-            getInstalledPackages(flags, userId)
-        } catch (e: Throwable) {
-            Log.w(TAG, "getInstalledPackages failed", e)
-            recordSmartFailure(flags, userId, e)
-            emptyList()
+    fun getInstalledPackagesNoThrow(flags: Long, userId: Int): List<PackageInfo> =
+        getInstalledPackagesResult(flags, userId).getOrDefault(emptyList())
+
+    /** Preserves failure separately from a successful query that returns no packages. */
+    fun getInstalledPackagesResult(flags: Long, userId: Int): Result<List<PackageInfo>> =
+        runCatching { getInstalledPackages(flags, userId) }.onFailure { error ->
+            Log.w(TAG, "getInstalledPackages failed", error)
+            recordSmartFailure(flags, userId, error)
         }
-    }
 
     private fun recordSmartFailure(flags: Long, userId: Int, error: Throwable) {
         if (!reportedFailureOnce.compareAndSet(false, true)) return

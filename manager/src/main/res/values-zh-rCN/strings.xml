@@ -110,6 +110,9 @@
     <string name="home_terminal_description">在您喜欢的终端应用中通过 Nightzuku 运行命令</string>
     <string name="terminal_tutorial_1">首先，将文件导出到任意目录，您将看到两个文件：%1$s 和 %2$s。</string>
     <string name="terminal_tutorial_1_description">如果所选文件夹中存在同名文件，它们将被覆盖。\n\n导出功能使用 SAF（存储访问框架）。已知部分 MIUI 系统的 SAF 存在问题，如使用 MIUI，您可能需要从 Nightzuku 的 APK 中提取文件或从 GitHub 下载。</string>
+    <string name="terminal_export_complete">两个文件均已导出。</string>
+    <string name="terminal_export_conflict">已有同名文件或文件夹。请选择其他文件夹。</string>
+    <string name="terminal_export_failed">导出未完成。请先检查目标文件夹，再重试。</string>
     <string name="terminal_export_files">导出文件</string>
     <string name="terminal_tutorial_2">然后，使用任意文本编辑器打开并编辑 %1$s。</string>
     <string name="terminal_tutorial_2_description">例如，如果您想在 %1$s 中使用 Nightzuku，应将 %2$s 替换为 %3$s（%4$s 是 %1$s 的包名）。</string>

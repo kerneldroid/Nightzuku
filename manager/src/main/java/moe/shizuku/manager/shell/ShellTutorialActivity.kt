@@ -10,8 +10,12 @@ import android.content.Intent
 import android.content.ClipboardManager
 import android.net.Uri
 import android.os.Bundle
-import android.provider.DocumentsContract
 import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -69,48 +73,25 @@ class ShellTutorialActivity : AppActivity() {
 
     companion object {
 
-        private const val SH_NAME = "rish"
-        private const val DEX_NAME = "rish_shizuku.dex"
+        private const val SH_NAME = RishFileExport.SCRIPT
+        private const val DEX_NAME = RishFileExport.DEX
     }
 
     private val openDocumentsTree =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
             if (tree == null) return@registerForActivityResult
 
-            val cr = contentResolver
-            val doc = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-            val child =
-                DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-
-            cr.query(
-                child,
-                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME),
-                null,
-                null,
-                null
-            )?.use {
-                while (it.moveToNext()) {
-                    val id = it.getString(0)
-                    val name = it.getString(1)
-                    if (name == SH_NAME || name == DEX_NAME) {
-                        DocumentsContract.deleteDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, id))
-                    }
+            lifecycleScope.launch {
+                val message = try {
+                    val exported = withContext(Dispatchers.IO) { exportRishFiles(contentResolver, assets, tree) }
+                    if (exported) R.string.terminal_export_complete else R.string.terminal_export_conflict
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    R.string.terminal_export_failed
                 }
+                Toast.makeText(this@ShellTutorialActivity, message, Toast.LENGTH_LONG).show()
             }
-
-            fun writeToDocument(name: String) {
-                DocumentsContract.createDocument(contentResolver, doc, "application/octet-stream", name)?.runCatching {
-                    cr.openOutputStream(this)?.use { output ->
-                        assets.open(name).use { input ->
-                            input.copyTo(output)
-                        }
-                        output.flush()
-                    }
-                }
-            }
-
-            writeToDocument(SH_NAME)
-            writeToDocument(DEX_NAME)
         }
 
     private fun copyCommandToClipboard(command: String) {
