@@ -61,7 +61,7 @@ Licensed under the [Apache License 2.0](LICENSE). Launcher artwork may only be u
 
 - **[RikkaApps/Shizuku](https://github.com/RikkaApps/Shizuku)** — upstream architecture and Binder protocol.
 - **[MonetSU](https://github.com/monetcarlos2026/MonetSU)** — Offline Restart idea by MonetCarlos.
-- **[Razgame](https://github.com/Razgame/Shizuku)** — app list fix ([commit](https://github.com/kerneldroid/Nightzuku/commit/6ea7e74984f860398760f5111a15083ea004c842)).
+- **[Razgame](https://github.com/Razgame/Shizuku)** — app list fix ([commit](https://github.com/kerneldroid/Nightzuku/commit/6e92830e34ca109e9029f1dbdf3c819c64402b8f)).
 - **[Porter (d4rken-org)](https://github.com/d4rken-org/porter)** — ideas for signature verification, config ownership, safer permission prompts, and wireless ADB discovery.
 - **[Dimzuku](https://github.com/Dimlos-jp/Dimzuku) and [BombPerry’s Shizuku fork](https://github.com/BombPerry/Shizuku)** — ideas for wireless ADB startup before unlock, loopback scanning, and port history.
 - **[thedjchi](https://github.com/thedjchi)** — feature ideas adopted in Nightzuku.
