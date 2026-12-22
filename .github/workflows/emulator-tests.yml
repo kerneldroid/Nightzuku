@@ -1,0 +1,142 @@
+name: Emulator Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_level:
+        description: 'Android API level for the emulator'
+        required: false
+        default: '37.0'
+        type: choice
+        options:
+          - '37.0'
+          - '36'
+          - '35'
+  push:
+    branches:
+      - dev
+    paths:
+      - '.github/workflows/emulator-tests.yml'
+      - 'scripts/run-emulator-tests.sh'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulator-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build debug APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: 'recursive'
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate test script
+        run: bash -n scripts/run-emulator-tests.sh
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Setup Android SDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "ndk;29.0.14206865"
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+      - name: Configure Gradle
+        run: |
+          {
+            echo 'android.sdk.channel=3'
+            echo 'android.native.buildOutput=verbose'
+            echo 'org.gradle.caching=true'
+            echo 'org.gradle.parallel=true'
+          } >> gradle.properties
+      - name: Build debug APKs
+        run: ./gradlew :manager:assembleDebug :shizutest:assembleDebug
+      - name: Stage APKs
+        run: |
+          mkdir -p artifacts/apk
+          cp out/apk/nightzuku-*-debug.apk artifacts/apk/nightzuku-debug.apk
+          cp shizutest/build/outputs/apk/debug/shizutest-debug.apk artifacts/apk/shizutest-debug.apk
+          ls -lh artifacts/apk
+      - name: Upload APKs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: emulator-test-apks
+          path: artifacts/apk/
+          if-no-files-found: error
+          overwrite: true
+
+  test:
+    name: Emulator Verification (API ${{ inputs.api_level || '37.0' }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Download APKs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: emulator-test-apks
+          path: artifacts/apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Run verification on a fresh emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ inputs.api_level || '37.0' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          avd-name: verify
+          disk-size: 4096M
+          ram-size: 3072M
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader -camera-back none -camera-front none
+          script: timeout 600 ./scripts/run-emulator-tests.sh
+      - name: Publish summary
+        if: always()
+        run: |
+          if [[ -f artifacts/emulator/SUMMARY.md ]]; then
+            cat artifacts/emulator/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload emulator test logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: emulator-test-results
+          path: artifacts/emulator/
+          if-no-files-found: warn
+          overwrite: true
