@@ -48,7 +48,7 @@
     <string name="home_adb_dialog_view_command_copy_button">複製</string>
     <string name="home_adb_dialog_view_command_button_send">髮送</string>
     <string name="home_wireless_adb_title">通過無線偵錯啟動</string>
-    <string name="home_wireless_adb_description"><![CDATA[在 Android 11 及以上版本中，您可以直接在裝置上啟用“無線偵錯”並啟動 Nightzuku，無需連線電腦。<p>請先檢視分步指南。]]></string>
+    <string name="home_wireless_adb_description"><![CDATA[在 Android 11 及以上版本中，您可以直接在裝置上啟用“無線偵錯”並啟動 Nightzuku，無需連線電腦。<br>請先檢視分步指南。]]></string>
     <string name="home_wireless_adb_description_pre_11">在 Android 11 之前，必須先連線電腦才能啟用無線偵錯。</string>
     <string name="home_wireless_adb_view_guide_button">分步指南</string>
     <string name="home_local_network_title">本地網路訪問權限</string>
@@ -100,6 +100,8 @@
     <string name="home_adb_is_limited_description">您的裝置廠商限製了 adb 權限，使用 Nightzuku 的應用程式將無法正常工作。\n\n通常可以通過調整“開發人員選項”中的部分設定來解除限製，請閱讀說明文件了解詳情。\n\n操作完成後可能需要重啟 Nightzuku 才能生效。</string>
     <string name="app_management_select_all">全選</string>
     <string name="app_management_deselect_all">取消全選</string>
+    <string name="app_management_filter_granted_only">僅已授權</string>
+    <string name="app_management_sort_granted_first">已授權優先</string>
     <string name="app_management_update_failed">有 %1$d 項權限更新失敗。第一個套件：%2$s</string>
     <string name="app_management_dialog_adb_is_limited_title">ADB 權限受限</string>
     <string name="app_management_dialog_adb_is_limited_message"><![CDATA[您的裝置廠商很可能限製了 adb 的權限。<p><b><a href=\"%1$s\">這篇文件</a></b>中可能有適用於您係統的解決方案。]]></string>

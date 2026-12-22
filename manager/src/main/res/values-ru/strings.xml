@@ -27,7 +27,7 @@
 
     <!-- Home - Wireless Adb -->
     <string name="home_wireless_adb_title"><![CDATA[Запуск через беспроводную отладку]]></string>
-    <string name="home_wireless_adb_description"><![CDATA[На Android 11 и выше можно включить беспроводную отладку и запустить Nightzuku прямо с устройства, без подключения к компьютеру.<p>Сначала ознакомьтесь с пошаговым руководством.]]></string>
+    <string name="home_wireless_adb_description"><![CDATA[На Android 11 и выше можно включить беспроводную отладку и запустить Nightzuku прямо с устройства, без подключения к компьютеру.<br>Сначала ознакомьтесь с пошаговым руководством.]]></string>
     <string name="home_wireless_adb_description_pre_11"><![CDATA[До Android 11 подключение к компьютеру необходимо для включения беспроводной отладки.]]></string>
     <string name="home_wireless_adb_view_guide_button">Пошаговое руководство</string>
     <string name="home_local_network_title">Доступ к локальной сети</string>
@@ -102,6 +102,8 @@
     <!-- Application management -->
     <string name="app_management_select_all">Выбрать все</string>
     <string name="app_management_deselect_all">Снять выделение</string>
+    <string name="app_management_filter_granted_only">Только разрешённые</string>
+    <string name="app_management_sort_granted_first">Сначала разрешённые</string>
     <string name="app_management_update_failed">Не удалось изменить разрешения: %1$d. Первый пакет: %2$s</string>
     <string name="app_management_dialog_adb_is_limited_title">Права adb ограничены</string>
     <string name="app_management_dialog_adb_is_limited_message"><![CDATA[Скорее всего, производитель устройства ограничил права adb.<p>Решение для вашей системы может быть в <b><a href=\"%1$s\">этом документе</a></b>.]]></string>

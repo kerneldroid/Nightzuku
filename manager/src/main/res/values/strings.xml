@@ -32,7 +32,7 @@
 
     <!-- Home - Wireless Adb -->
     <string name="home_wireless_adb_title"><![CDATA[Start via Wireless debugging]]></string>
-    <string name="home_wireless_adb_description"><![CDATA[On Android 11 or above, you can enable Wireless debugging and start Nightzuku directly from your device, without connecting to a computer.<p>Please view the step-by-step guide first.]]></string>
+    <string name="home_wireless_adb_description"><![CDATA[On Android 11 or above, you can enable Wireless debugging and start Nightzuku directly from your device, without connecting to a computer.<br>Please view the step-by-step guide first.]]></string>
     <string name="home_wireless_adb_description_pre_11"><![CDATA[Before Android 11, connecting to a computer is required to enable Wireless debugging.]]></string>
     <string name="home_wireless_adb_view_guide_button">Step-by-step guide</string>
     <string name="home_local_network_title">Local network access</string>
@@ -110,6 +110,8 @@
     <!-- Application management -->
     <string name="app_management_select_all">Select all</string>
     <string name="app_management_deselect_all">Deselect all</string>
+    <string name="app_management_filter_granted_only">Granted only</string>
+    <string name="app_management_sort_granted_first">Granted first</string>
     <string name="app_management_update_failed">Failed permission updates: %1$d. First package: %2$s</string>
     <string name="app_management_dialog_adb_is_limited_title">The permission of adb is limited</string>
     <string name="app_management_dialog_adb_is_limited_message"><![CDATA[It\'s highly possible that your device manufacturer limits the permission of adb.<p>There may be a solution for your system in <b><a href=\"%1$s\">this document</a></b>.]]></string>

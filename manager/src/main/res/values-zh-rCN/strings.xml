@@ -49,7 +49,7 @@
     <string name="home_adb_dialog_view_command_copy_button">复制</string>
     <string name="home_adb_dialog_view_command_button_send">发送</string>
     <string name="home_wireless_adb_title">通过无线调试启动</string>
-    <string name="home_wireless_adb_description"><![CDATA[在 Android 11 及以上版本中，您可以直接在设备上启用“无线调试”并启动 Nightzuku，无需连接电脑。<p>请先查看分步指南。]]></string>
+    <string name="home_wireless_adb_description"><![CDATA[在 Android 11 及以上版本中，您可以直接在设备上启用“无线调试”并启动 Nightzuku，无需连接电脑。<br>请先查看分步指南。]]></string>
     <string name="home_wireless_adb_description_pre_11">在 Android 11 之前，必须先连接电脑才能启用无线调试。</string>
     <string name="home_wireless_adb_view_guide_button">分步指南</string>
     <string name="home_local_network_title">本地网络访问权限</string>
@@ -101,6 +101,8 @@
     <string name="home_adb_is_limited_description">您的设备厂商限制了 adb 权限，使用 Nightzuku 的应用将无法正常工作。\n\n通常可以通过调整“开发者选项”中的部分设置来解除限制，请阅读帮助文档了解详情。\n\n操作完成后可能需要重启 Nightzuku 才能生效。</string>
     <string name="app_management_select_all">全选</string>
     <string name="app_management_deselect_all">取消全选</string>
+    <string name="app_management_filter_granted_only">仅已授权</string>
+    <string name="app_management_sort_granted_first">已授权优先</string>
     <string name="app_management_update_failed">有 %1$d 项权限更新失败。首个软件包：%2$s</string>
     <string name="app_management_dialog_adb_is_limited_title">ADB 权限受限</string>
     <string name="app_management_dialog_adb_is_limited_message"><![CDATA[您的设备厂商很可能限制了 adb 的权限。<p><b><a href=\"%1$s\">这篇文档</a></b>中可能有适用于您系统的解决方案。]]></string>
