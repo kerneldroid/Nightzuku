@@ -181,6 +181,10 @@ abstract class HomeActivity : AppActivity() {
                             SmartLogManager.syncAll(this@HomeActivity)
                             showManualSmartLogDialog = true
                         },
+                        onOpenDeveloperOptions = { openDeveloperOptions() },
+                        onReportIssue = {
+                            CustomTabsHelper.launchUrlOrCopy(this@HomeActivity, Helps.GITHUB_ISSUES_URL)
+                        },
                         onRequestLocalNetworkPermission = {
                             requestLocalNetworkPermission { permissionRefreshTick.intValue++ }
                         }
@@ -458,6 +462,17 @@ abstract class HomeActivity : AppActivity() {
             granted = permission == null ||
                 ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
         )
+    }
+
+    private fun openDeveloperOptions() {
+        val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
+            putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
+        }
+        try {
+            startActivity(intent)
+        } catch (e: android.content.ActivityNotFoundException) {
+            LOGGER.w("Developer options activity not found", e)
+        }
     }
 
     private fun copyDiagnostics(text: String) {
