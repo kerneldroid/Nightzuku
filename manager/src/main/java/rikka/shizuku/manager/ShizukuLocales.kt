@@ -1,9 +1,12 @@
 package rikka.shizuku.manager
 
-object ShizukuLocales {
-    @JvmField
-    val LOCALES = arrayOf("SYSTEM", "en", "ru", "uk", "zh-CN", "zh-TW")
+internal object ShizukuLocales {
+    const val SYSTEM = "SYSTEM"
 
-    @JvmField
-    val DISPLAY_LOCALES = arrayOf("SYSTEM", "en", "ru", "uk", "zh-Hans", "zh-Hant")
+    // Only advertise translations shipped by the manager, not dependency resources.
+    val languages = listOf("en", "ru", "uk", "zh-CN", "zh-HK", "zh-TW")
+
+    fun selection(savedTag: String?): String = languages.firstOrNull {
+        it.equals(savedTag, ignoreCase = true)
+    } ?: SYSTEM
 }

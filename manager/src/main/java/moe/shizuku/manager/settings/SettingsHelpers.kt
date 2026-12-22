@@ -5,7 +5,6 @@ package moe.shizuku.manager.settings
 import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
-import android.text.TextUtils
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -137,31 +136,19 @@ internal val PhoneSettingsRouteSaver = androidx.compose.runtime.saveable.Saver<P
 internal data class LocaleOption(val tag: String, val title: String, val summary: String?)
 
 internal fun buildLocaleOptions(context: Context, currentTag: String): List<LocaleOption> {
-    val localeTags = ShizukuLocales.LOCALES
-    val displayLocaleTags = ShizukuLocales.DISPLAY_LOCALES
     val currentLocale = ShizukuSettings.getLocale()
+    val followSystem = LocaleOption(ShizukuLocales.SYSTEM, context.getString(R.string.follow_system), null)
 
-    return localeTags.mapIndexed { index, tag ->
-        if (index == 0) {
-            LocaleOption(tag.toString(), context.getString(R.string.follow_system), null)
-        } else {
-            val locale = Locale.forLanguageTag(displayLocaleTags[index].toString())
-            val localeName = if (!TextUtils.isEmpty(locale.script)) {
-                locale.getDisplayScript(locale)
-            } else {
-                locale.getDisplayName(locale)
-            }
-            val localizedLocaleName = if (!TextUtils.isEmpty(locale.script)) {
-                locale.getDisplayScript(currentLocale)
-            } else {
-                locale.getDisplayName(currentLocale)
-            }
-            LocaleOption(
-                tag = tag.toString(),
-                title = if (tag.toString() == currentTag) localizedLocaleName else localeName,
-                summary = if (tag.toString() == currentTag || localeName == localizedLocaleName) null else localizedLocaleName
-            )
-        }
+    return listOf(followSystem) + ShizukuLocales.languages.map { tag ->
+        // Include the region so Traditional Chinese for Hong Kong and Taiwan stay distinct.
+        val locale = Locale.forLanguageTag(tag)
+        val nativeName = locale.getDisplayName(locale)
+        val localizedName = locale.getDisplayName(currentLocale)
+        LocaleOption(
+            tag = tag,
+            title = if (tag == currentTag) localizedName else nativeName,
+            summary = localizedName.takeUnless { tag == currentTag || it == nativeName }
+        )
     }
 }
 
@@ -177,7 +164,7 @@ internal class SettingsUiState(
         context.packageManager.isComponentEnabled(componentName) &&
             ShizukuSettings.isStartOnBootEnabled()
     )
-    var languageTag by mutableStateOf(prefs.getString(LANGUAGE, "SYSTEM") ?: "SYSTEM")
+    var languageTag by mutableStateOf(ShizukuSettings.getLanguageTag())
     var nightMode by mutableIntStateOf(ShizukuSettings.getNightMode())
     var blackNightTheme by mutableStateOf(ThemeHelper.isBlackNightTheme(context))
     var useSystemColor by mutableStateOf(ThemeHelper.isUsingSystemColor())
@@ -351,12 +338,13 @@ internal class SettingsUiState(
     }
 
     fun applyLanguage(tag: String, onRecreate: () -> Unit) {
-        prefs.edit().putString(LANGUAGE, tag).apply()
-        languageTag = tag
-        LocaleDelegate.defaultLocale = if (tag == "SYSTEM") {
+        val selection = ShizukuLocales.selection(tag)
+        prefs.edit().putString(LANGUAGE, selection).apply()
+        languageTag = selection
+        LocaleDelegate.defaultLocale = if (selection == ShizukuLocales.SYSTEM) {
             LocaleDelegate.systemLocale
         } else {
-            Locale.forLanguageTag(tag)
+            Locale.forLanguageTag(selection)
         }
         showLanguageDialog = false
         onRecreate()

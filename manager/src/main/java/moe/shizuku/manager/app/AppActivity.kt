@@ -16,21 +16,29 @@ import moe.shizuku.manager.ShizukuSettings
 import rikka.core.res.isNight
 import rikka.material.app.LocaleDelegate
 import rikka.material.app.MaterialActivity
+import rikka.shizuku.manager.ShizukuLocales
 
 abstract class AppActivity : MaterialActivity() {
 
     override fun attachBaseContext(newBase: Context) {
         val wrapped = runCatching {
             ShizukuSettings.initialize(newBase.applicationContext ?: newBase)
-            val locale = ShizukuSettings.getLocale()
-            LocaleDelegate.defaultLocale = locale
-            Locale.setDefault(locale)
-            val config = Configuration(newBase.resources.configuration)
-            config.setLocale(locale)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val tag = ShizukuSettings.getLanguageTag()
+            if (tag == ShizukuLocales.SYSTEM) {
+                // The process default may still be our previous explicit choice. Use the
+                // framework configuration (including Android's per-app locale list) intact.
+                val locale = newBase.resources.configuration.locales[0]
+                LocaleDelegate.defaultLocale = locale
+                Locale.setDefault(locale)
+                newBase
+            } else {
+                val locale = Locale.forLanguageTag(tag)
+                LocaleDelegate.defaultLocale = locale
+                Locale.setDefault(locale)
+                val config = Configuration(newBase.resources.configuration)
                 config.setLocales(LocaleList(locale))
+                newBase.createConfigurationContext(config)
             }
-            newBase.createConfigurationContext(config)
         }.getOrDefault(newBase)
         super.attachBaseContext(wrapped)
     }

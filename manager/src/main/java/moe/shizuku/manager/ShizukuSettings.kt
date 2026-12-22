@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.annotation.IntDef
 import androidx.appcompat.app.AppCompatDelegate
 import java.util.Locale
+import rikka.shizuku.manager.ShizukuLocales
 import moe.shizuku.manager.utils.EmptySharedPreferencesImpl
 import moe.shizuku.manager.utils.EnvironmentUtils
 
@@ -247,12 +248,11 @@ object ShizukuSettings {
         return getPreferences().getInt(NIGHT_MODE, defValue)
     }
 
+    fun getLanguageTag(): String = ShizukuLocales.selection(getPreferences().getString(LANGUAGE, null))
+
     @JvmStatic
     fun getLocale(): Locale {
-        val tag = getPreferences().getString(LANGUAGE, null)
-        if (tag.isNullOrEmpty() || "SYSTEM" == tag) {
-            return Locale.getDefault()
-        }
-        return Locale.forLanguageTag(tag)
+        val tag = getLanguageTag()
+        return if (tag == ShizukuLocales.SYSTEM) Locale.getDefault() else Locale.forLanguageTag(tag)
     }
 }

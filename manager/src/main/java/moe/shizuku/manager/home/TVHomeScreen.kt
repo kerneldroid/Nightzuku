@@ -6,7 +6,6 @@ import moe.shizuku.manager.session.OfflineRestart
 import moe.shizuku.manager.session.actions
 import moe.shizuku.manager.session.message
 import moe.shizuku.manager.session.standbyLabel
-import moe.shizuku.manager.session.SessionPhase
 import moe.shizuku.manager.session.SessionAction
 import android.os.Build
 import androidx.annotation.DrawableRes
@@ -55,6 +54,7 @@ import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
 import moe.shizuku.manager.model.ServiceStatus
+import moe.shizuku.manager.session.SessionPhase
 import moe.shizuku.manager.ui.compose.ShizukuIcon
 import moe.shizuku.manager.ui.compose.TvActionButton
 import moe.shizuku.manager.ui.compose.TvActionCard
@@ -119,61 +119,36 @@ internal fun TVHomeScreen(
     val initialFocusRequester = remember { FocusRequester() }
     val refreshFocusRequester = remember { FocusRequester() }
     val resumeFocusRequester = remember { FocusRequester() }
-    val primaryTargetIsManageApps = adbPermission && running
-    val primaryTargetIsRoot = !primaryTargetIsManageApps && isPrimaryUser && isRooted
-    val primaryTargetIsWireless = !primaryTargetIsManageApps && !primaryTargetIsRoot && isPrimaryUser && canUseWirelessAdb
-    val primaryTargetIsAdbCommand = !primaryTargetIsManageApps && !primaryTargetIsRoot && !primaryTargetIsWireless && isPrimaryUser
+    val sessionActions = offline.actions(isPrimaryUser, running, status.uid)
+    val focusPlan = tvHomeFocusPlan(
+        running = running,
+        adbPermission = adbPermission,
+        showStartSection = isPrimaryUser && !offline.active,
+        rooted = isRooted,
+        wirelessAvailable = canUseWirelessAdb,
+        canResume = SessionAction.RESUME in sessionActions
+    )
 
-    val targetItemIndex: Int? = remember(
-        adbPermission,
-        running,
-        isPrimaryUser,
-        isRooted,
-        canUseWirelessAdb
-    ) {
-        var idx = 1 // 0 is Status Banner
-        if (adbPermission) {
-            if (primaryTargetIsManageApps) return@remember idx
-            idx += 1 // 2-column Quick Actions row
-        }
-        if (running && !adbPermission) {
-            idx += 1 // ADB limited warning card
-        }
-        if (isPrimaryUser) {
-            idx += 1 // Start section header
-            if (isRooted) {
-                if (primaryTargetIsRoot) return@remember idx
-                idx += 1
-            }
-            if (canUseWirelessAdb) {
-                if (primaryTargetIsWireless) return@remember idx
-                idx += 1
-            }
-            if (primaryTargetIsAdbCommand) return@remember idx
-        }
-        null
-    }
-
-    LaunchedEffect(running, adbPermission, offline.phase) {
-        if (offline.phase == SessionPhase.STANDBY && isPrimaryUser) {
-            lazyListState.scrollToItem(0)
+    LaunchedEffect(focusPlan) {
+        withFrameNanos { }
+        val targetIndex = focusPlan.itemIndex
+        if (targetIndex != null && lazyListState.layoutInfo.visibleItemsInfo.none { it.index == targetIndex }) {
+            lazyListState.scrollToItem(targetIndex)
             withFrameNanos { }
-            runCatching { resumeFocusRequester.requestFocus() }
-        } else if (running && adbPermission) {
-            lazyListState.scrollToItem(0)
-            withFrameNanos { }
-            val focused = runCatching {
-                initialFocusRequester.requestFocus(focusDirection = FocusDirection.Enter)
-            }.getOrDefault(false)
-            if (!focused) {
-                runCatching { refreshFocusRequester.requestFocus() }
-            }
-        } else {
-            lazyListState.scrollToItem(0)
-            withFrameNanos { }
+        }
+        val requester = when (focusPlan.target) {
+            TvHomeFocusTarget.REFRESH -> refreshFocusRequester
+            TvHomeFocusTarget.RESUME -> resumeFocusRequester
+            else -> initialFocusRequester
+        }
+        val focused = runCatching { requester.requestFocus(FocusDirection.Enter) }.getOrDefault(false)
+        if (!focused && requester !== refreshFocusRequester) {
             runCatching { refreshFocusRequester.requestFocus() }
         }
     }
+
+    fun focusModifier(target: TvHomeFocusTarget): Modifier =
+        if (focusPlan.target == target) Modifier.focusRequester(initialFocusRequester) else Modifier
 
     val statusAccent = if (running || offline.active) {
         TvMaterialTheme.colorScheme.primary
@@ -211,7 +186,7 @@ internal fun TVHomeScreen(
                 label = R.string.action_about,
                 onClick = onAbout
             )
-            offline.actions(isPrimaryUser, running, status.uid).forEach { action ->
+            sessionActions.forEach { action ->
                 TvMenuButton(
                     icon = action.icon,
                     label = action.label,
@@ -270,13 +245,7 @@ internal fun TVHomeScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .then(
-                                    if (primaryTargetIsManageApps) {
-                                        Modifier.focusRequester(initialFocusRequester)
-                                    } else {
-                                        Modifier
-                                    }
-                                ),
+                                .then(focusModifier(TvHomeFocusTarget.MANAGE_APPS)),
                             onClick = onManageApps
                         )
                         TvQuickActionCard(
@@ -305,7 +274,10 @@ internal fun TVHomeScreen(
                         body = stringResource(R.string.home_adb_is_limited_description),
                         danger = true
                     ) {
-                        TvActionButton(onClick = onOpenAdbPermissionHelp) {
+                        TvActionButton(
+                            onClick = onOpenAdbPermissionHelp,
+                            modifier = focusModifier(TvHomeFocusTarget.ADB_LIMITED_HELP)
+                        ) {
                             TvText(stringResource(R.string.home_adb_button_view_help))
                         }
                     }
@@ -322,11 +294,7 @@ internal fun TVHomeScreen(
                         TvRootCard(
                             restart = rootRestart,
                             onStartRoot = onStartRoot,
-                            primaryButtonModifier = if (primaryTargetIsRoot) {
-                                Modifier.focusRequester(initialFocusRequester)
-                            } else {
-                                Modifier
-                            }
+                            primaryButtonModifier = focusModifier(TvHomeFocusTarget.ROOT_START)
                         )
                     }
                 }
@@ -336,11 +304,7 @@ internal fun TVHomeScreen(
                             onStartWirelessAdb = onStartWirelessAdb,
                             onPairWirelessAdb = onPairWirelessAdb,
                             onOpenWirelessGuide = onOpenWirelessGuide,
-                            primaryButtonModifier = if (primaryTargetIsWireless) {
-                                Modifier.focusRequester(initialFocusRequester)
-                            } else {
-                                Modifier
-                            }
+                            primaryButtonModifier = focusModifier(TvHomeFocusTarget.WIRELESS_START)
                         )
                     }
                 }
@@ -348,11 +312,7 @@ internal fun TVHomeScreen(
                     TvAdbCommandCard(
                         onShowAdbCommand = onShowAdbCommand,
                         onOpenAdbHelp = onOpenAdbHelp,
-                        primaryButtonModifier = if (primaryTargetIsAdbCommand) {
-                            Modifier.focusRequester(initialFocusRequester)
-                        } else {
-                            Modifier
-                        }
+                        primaryButtonModifier = focusModifier(TvHomeFocusTarget.ADB_COMMAND)
                     )
                 }
                 if (!isRooted) {
