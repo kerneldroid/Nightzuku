@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package moe.shizuku.manager.settings
 
 import android.os.Bundle
@@ -14,6 +16,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
@@ -45,8 +48,8 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.app.AppActivity
 import moe.shizuku.manager.nightdog.NightDogClient
 import moe.shizuku.manager.ui.compose.SettingsItem
-import moe.shizuku.manager.ui.compose.SettingsMasterSwitchCard
 import moe.shizuku.manager.ui.compose.SettingsSection
+import moe.shizuku.manager.ui.compose.SettingsSwitchItem
 import moe.shizuku.manager.ui.compose.ShizukuExpressiveTheme
 import moe.shizuku.manager.ui.compose.ShizukuLazyScaffold
 import rikka.shizuku.Shizuku
@@ -214,11 +217,13 @@ class LabFeaturesActivity : AppActivity() {
                         onNavigateUp = { finish() }
                     ) {
                         item {
-                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                SettingsMasterSwitchCard(
+                            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                                SettingsSwitchItem(
+                                    index = 0,
+                                    count = 2,
+                                    icon = R.drawable.ic_shield_24,
                                     title = stringResource(R.string.nightdog_title),
                                     summary = stringResource(R.string.nightdog_summary),
-                                    icon = R.drawable.ic_shield_24,
                                     checked = nightDogEnabled,
                                     onCheckedChange = { enabled ->
                                         if (enabled) {
@@ -231,8 +236,8 @@ class LabFeaturesActivity : AppActivity() {
                                 )
 
                                 SettingsItem(
-                                    index = 0,
-                                    count = 1,
+                                    index = 1,
+                                    count = 2,
                                     icon = R.drawable.ic_server_restart,
                                     title = stringResource(R.string.home_refresh),
                                     summary = statusSummary,

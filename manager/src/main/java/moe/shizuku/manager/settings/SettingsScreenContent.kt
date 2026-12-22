@@ -29,7 +29,6 @@ import moe.shizuku.manager.control.ControlSettingsContent
 import moe.shizuku.manager.nightdog.NightDogClient
 import moe.shizuku.manager.ui.compose.AnimatedScreenContent
 import moe.shizuku.manager.ui.compose.SettingsItem
-import moe.shizuku.manager.ui.compose.SettingsMasterSwitchCard
 import moe.shizuku.manager.ui.compose.SettingsSection
 import moe.shizuku.manager.ui.compose.SettingsSwitchItem
 import moe.shizuku.manager.ui.compose.ShizukuExpressiveTheme
@@ -255,27 +254,32 @@ private fun StartupCategorySection(state: SettingsUiState) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingsMasterSwitchCard(
-            title = stringResource(R.string.settings_start_on_boot),
-            summary = stringResource(R.string.settings_start_on_boot_summary),
-            icon = R.drawable.ic_server_restart,
-            checked = state.startOnBoot,
-            onCheckedChange = { state.updateStartOnBoot(it) }
-        )
-
-        if (state.startOnBoot) {
-            SettingsItem(
+        val bootGroupCount = if (state.startOnBoot) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            SettingsSwitchItem(
                 index = 0,
-                count = 1,
-                icon = if (state.bootLaunchMethod == LaunchMethod.ROOT && state.isRooted) {
-                    R.drawable.ic_root_24dp
-                } else {
-                    R.drawable.ic_wadb_24
-                },
-                title = stringResource(R.string.settings_boot_method_title),
-                summary = methodSummary,
-                onClick = { state.showBootMethodDialog = true }
+                count = bootGroupCount,
+                icon = R.drawable.ic_server_restart,
+                title = stringResource(R.string.settings_start_on_boot),
+                summary = stringResource(R.string.settings_start_on_boot_summary),
+                checked = state.startOnBoot,
+                onCheckedChange = { state.updateStartOnBoot(it) }
             )
+
+            if (state.startOnBoot) {
+                SettingsItem(
+                    index = 1,
+                    count = bootGroupCount,
+                    icon = if (state.bootLaunchMethod == LaunchMethod.ROOT && state.isRooted) {
+                        R.drawable.ic_root_24dp
+                    } else {
+                        R.drawable.ic_wadb_24
+                    },
+                    title = stringResource(R.string.settings_boot_method_title),
+                    summary = methodSummary,
+                    onClick = { state.showBootMethodDialog = true }
+                )
+            }
         }
 
         if (state.startOnBoot && state.bootLaunchMethod != LaunchMethod.ROOT) {
@@ -385,20 +389,21 @@ private fun SecurityCategorySection(state: SettingsUiState) {
                 onClick = { state.refreshSecurityState() }
             )
         } else {
-            SettingsMasterSwitchCard(
-                title = stringResource(R.string.settings_security_pause_access_title),
-                summary = stringResource(R.string.settings_security_pause_access_summary),
-                icon = R.drawable.ic_shield_24,
-                checked = state.securityPolicy.accessPaused,
-                onCheckedChange = { paused ->
-                    state.updateSecurityPolicy { it.copy(accessPaused = paused) }
-                }
-            )
-
             SettingsSection(stringResource(R.string.settings_security_section_protection)) {
                 SettingsSwitchItem(
                     index = 0,
-                    count = 1,
+                    count = 2,
+                    icon = R.drawable.ic_shield_24,
+                    title = stringResource(R.string.settings_security_pause_access_title),
+                    summary = stringResource(R.string.settings_security_pause_access_summary),
+                    checked = state.securityPolicy.accessPaused,
+                    onCheckedChange = { paused ->
+                        state.updateSecurityPolicy { it.copy(accessPaused = paused) }
+                    }
+                )
+                SettingsSwitchItem(
+                    index = 1,
+                    count = 2,
                     icon = R.drawable.ic_shield_24,
                     title = stringResource(R.string.settings_security_block_isolated_title),
                     summary = stringResource(R.string.settings_security_block_isolated_summary),

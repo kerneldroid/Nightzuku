@@ -50,7 +50,7 @@ Engineering guidelines for contributors and coding agents working on Nightzuku.
 - Protect external control endpoints with scopes, replay protection (nonces + freshness windows), and brute-force rate limiting. Keep external control surfaces disabled by default.
 
 ### UI & Layout Discipline
-- Reuse existing Material 3 Expressive primitives in `ShizukuExpressive.kt` (`SettingsMasterSwitchCard`, `SettingsSection`, `SettingsItem`, `SettingsSwitchItem`, `ShizukuLazyScaffold`).
+- Reuse existing Material 3 Expressive primitives in `ShizukuExpressive.kt` (`SettingsSection`, `SettingsItem`, `SettingsSwitchItem`, `ShizukuLazyScaffold`).
 - Avoid duplicate action buttons, redundant section headers that repeat the TopAppBar or item title, and unnecessary empty-state clutter.
 - Keep Phone, Android TV, and Wear OS code paths compiling and consistent.
 

@@ -541,7 +541,7 @@ private fun TvRootCard(
     TvStaticInfoCard(
         icon = R.drawable.ic_root_24dp,
         title = htmlToPlainText(stringResource(R.string.home_root_title)),
-        body = htmlToPlainText(stringResource(R.string.home_root_description, "Don't kill my app!"))
+        body = htmlToPlainText(stringResource(R.string.home_root_description, "Don't kill my app"))
     ) {
         TvActionButton(
             onClick = onStartRoot,

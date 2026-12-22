@@ -268,25 +268,12 @@ fun ExpressiveCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit = {}
 ) {
-    val clickableModifier = if (onClick != null) {
-        Modifier.clickable(enabled = enabled, onClick = onClick)
-    } else {
-        Modifier
-    }
     val container = if (danger) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer
     val onContainer = if (danger) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
     val iconContainer = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primaryContainer
     val onIconContainer = if (danger) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimaryContainer
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(clickableModifier)
-            .alpha(if (enabled) 1f else 0.56f),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = container,
-        tonalElevation = 2.dp
-    ) {
+    val cardContent: @Composable () -> Unit = {
         Row(
             modifier = Modifier.padding(18.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -325,6 +312,29 @@ fun ExpressiveCard(
                 content()
             }
         }
+    }
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier
+                .fillMaxWidth()
+                .alpha(if (enabled) 1f else 0.56f),
+            enabled = enabled,
+            shape = MaterialTheme.shapes.extraLarge,
+            color = container,
+            tonalElevation = 2.dp,
+            content = cardContent
+        )
+    } else {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .alpha(if (enabled) 1f else 0.56f),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = container,
+            tonalElevation = 2.dp,
+            content = cardContent
+        )
     }
 }
 
@@ -407,7 +417,8 @@ fun SettingsItem(
     trailing: @Composable (() -> Unit)? = null,
     compact: Boolean = false,
     enabled: Boolean = true,
-    headerAction: @Composable (() -> Unit)? = null
+    headerAction: @Composable (() -> Unit)? = null,
+    summaryContent: (@Composable () -> Unit)? = null
 ) {
     val shapes = ListItemDefaults.segmentedShapes(index = index, count = count)
     val colors = ListItemDefaults.segmentedColors(
@@ -419,10 +430,12 @@ fun SettingsItem(
     } else {
         null
     }
-    val supportingContent: (@Composable () -> Unit)? = if (!summary.isNullOrBlank()) {
-        { Text(text = summary, style = MaterialTheme.typography.bodyMedium) }
-    } else {
-        null
+    val supportingContent: (@Composable () -> Unit)? = when {
+        summaryContent != null -> summaryContent
+        !summary.isNullOrBlank() -> {
+            { Text(text = summary, style = MaterialTheme.typography.bodyMedium) }
+        }
+        else -> null
     }
     val hasChevron = showChevron && onClick != null
     val trailingContent: (@Composable () -> Unit)? = if (trailing != null || hasChevron) {
@@ -525,71 +538,6 @@ fun SettingsSwitchItem(
 }
 
 @Composable
-fun SettingsMasterSwitchCard(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    summary: String? = null,
-    @DrawableRes icon: Int? = null
-) {
-    val containerColor = if (checked) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest
-    }
-    val contentColor = if (checked) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    Surface(
-        onClick = { onCheckedChange(!checked) },
-        shape = MaterialTheme.shapes.extraLarge,
-        color = containerColor,
-        contentColor = contentColor,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            if (icon != null) {
-                ShizukuIcon(
-                    icon = icon,
-                    contentDescription = null,
-                    tint = contentColor
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (!summary.isNullOrBlank()) {
-                    Text(
-                        text = summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = contentColor.copy(alpha = 0.8f)
-                    )
-                }
-            }
-            ExpressiveSwitch(
-                checked = checked,
-                onCheckedChange = onCheckedChange
-            )
-        }
-    }
-}
-
-@Composable
 fun StepRow(
     number: Int,
     title: String,
@@ -678,13 +626,15 @@ fun ExpressiveSwitch(
     checked: Boolean,
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null
 ) {
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         modifier = modifier,
         enabled = enabled,
+        interactionSource = interactionSource,
         thumbContent = if (checked) {
             {
                 Icon(
