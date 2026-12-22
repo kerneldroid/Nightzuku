@@ -446,4 +446,22 @@ With %1$s, in any terminal app, you can connect to and interact with the shell r
     <string name="control_rotate_key_button">Rotate</string>
     <string name="control_revoke_button">Revoke</string>
     <string name="control_copied_toast">Copied</string>
+
+    <string name="offline_title">Offline restart</string>
+    <string name="offline_restart_only">Restart only</string>
+    <string name="offline_quarter_hour">Standby · 15 minutes</string>
+    <string name="offline_hour">Standby · 1 hour</string>
+    <string name="offline_six_hours">Standby · 6 hours</string>
+    <string name="offline_session">Standby · Until session ends</string>
+    <string name="offline_restart_hint">Restart a running ADB service without Wi-Fi.</string>
+    <string name="offline_standby_hint">Standby stops the server but keeps shell access while the manager process lives. Stop ends both.</string>
+    <string name="offline_stopping">Stopping service…</string>
+    <string name="offline_standby">Standby</string>
+    <string name="offline_starting">Starting service…</string>
+    <string name="offline_expired">Session ended. Start Nightzuku again.</string>
+    <string name="offline_failed">Offline restart unavailable. Check Debug Logs.</string>
+    <string name="offline_suspend">Enter standby</string>
+    <string name="offline_resume">Resume offline</string>
+    <string name="offline_end">End session</string>
+    <string name="offline_until">Available until %1$s</string>
 </resources>

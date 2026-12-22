@@ -6,6 +6,12 @@
 
 package moe.shizuku.manager.home
 
+import moe.shizuku.manager.session.OfflineRestart
+import moe.shizuku.manager.session.actions
+import moe.shizuku.manager.session.message
+import moe.shizuku.manager.session.standbyLabel
+import moe.shizuku.manager.session.SessionPhase
+import androidx.compose.material3.FilledTonalButton
 import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -242,6 +248,7 @@ internal fun HomeScreen(
     val status = serviceResource?.data ?: ServiceStatus()
     val grantedCount = grantedResource?.data ?: 0
     val running = status.isRunning
+    val offline by OfflineRestart.state.collectAsState()
     val adbPermission = status.permission
     val canUseWirelessAdb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || EnvironmentUtils.getAdbTcpPort() > 0
     val scope = rememberCoroutineScope()
@@ -407,7 +414,7 @@ internal fun HomeScreen(
                 }
             }
 
-            if (isPrimaryUser) {
+            if (isPrimaryUser && !offline.active) {
                 val rootRestart = running && status.uid == 0
                 val canPair = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                 val wirelessRows = if (canUseWirelessAdb) 1 + if (canPair) 2 else 0 else 0
@@ -565,13 +572,19 @@ internal fun StatusHero(
 ) {
     val context = LocalContext.current
     val running = status.isRunning
-    val title = if (running) {
+    val offline by OfflineRestart.state.collectAsState()
+    val title = if (offline.active) {
+        stringResource(checkNotNull(offline.message))
+    } else if (running) {
         stringResource(R.string.home_status_service_is_running, stringResource(R.string.app_name))
     } else {
         stringResource(R.string.home_status_service_not_running, stringResource(R.string.app_name))
     }
-    val summary = remember(status, running) {
-        buildServiceSummary(context, status)
+    val summary = when (offline.phase) {
+        SessionPhase.STANDBY -> offline.standbyLabel()
+        SessionPhase.STARTING, SessionPhase.STOPPING -> stringResource(R.string.offline_title)
+        SessionPhase.FAILED, SessionPhase.EXPIRED -> stringResource(checkNotNull(offline.message))
+        else -> remember(status, running) { buildServiceSummary(context, status) }
     }
     val container by animateColorAsState(
         targetValue = if (running) {
@@ -583,6 +596,7 @@ internal fun StatusHero(
         label = "status_hero_container"
     )
     val cta = when {
+        offline.active -> null
         running -> HeroAction(R.string.action_stop, R.drawable.ic_close_24, onStop)
         !isPrimaryUser -> null
         isRooted -> HeroAction(R.string.home_root_button_start, R.drawable.ic_server_start_24dp, onStartRoot)
@@ -617,7 +631,11 @@ internal fun StatusHero(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             ShizukuIcon(
-                                icon = if (isRunning) R.drawable.ic_server_ok_24dp else R.drawable.ic_server_error_24dp,
+                                icon = when {
+                                    offline.active -> R.drawable.ic_standby_24
+                                    isRunning -> R.drawable.ic_server_ok_24dp
+                                    else -> R.drawable.ic_server_error_24dp
+                                },
                                 contentDescription = null,
                                 tint = if (isRunning) {
                                     MaterialTheme.colorScheme.onPrimary
@@ -664,7 +682,20 @@ internal fun StatusHero(
                 )
             }
 
-            if (serviceResource == null) {
+            offline.actions(isPrimaryUser, running, status.uid).forEach { action ->
+                FilledTonalButton(
+                    onClick = action::perform,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = MaterialTheme.shapes.extraLargeIncreased
+                ) {
+                    ShizukuIcon(icon = action.icon, contentDescription = null, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(action.label))
+                }
+            }
+            if (serviceResource == null || offline.phase == SessionPhase.STOPPING ||
+                offline.phase == SessionPhase.STARTING
+            ) {
                 LoadingIndicator(Modifier.size(32.dp))
             } else if (cta != null) {
                 Button(

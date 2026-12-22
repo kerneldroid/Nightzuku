@@ -1,5 +1,6 @@
 package moe.shizuku.manager
 
+import moe.shizuku.manager.session.OfflineRestart
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -41,6 +42,7 @@ class ShizukuApplication : Application() {
         SmartLogManager.init(context)
         LocaleDelegate.defaultLocale = ShizukuSettings.getLocale()
         AppCompatDelegate.setDefaultNightMode(ShizukuSettings.getNightMode())
+        OfflineRestart.initialize()
         NightDogClient.init(context)
         DeviceAdminRecovery.reconcileReceiverState(context)
     }

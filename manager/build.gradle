@@ -7,6 +7,12 @@ plugins {
     id('dev.rikka.tools.refine')
 }
 
+def noticeAssets = file("$buildDir/generated/notice/assets")
+def syncNotices = tasks.register('syncNotices', Sync) {
+    from(rootProject.file('NOTICE'), rootProject.file('LICENSE'))
+    into(noticeAssets)
+}
+
 android {
     namespace 'moe.shizuku.manager'
     defaultConfig {
@@ -28,6 +34,7 @@ android {
         }
     }
     sourceSets {
+        main.assets.srcDir(noticeAssets)
         debug.assets.srcDir(file("$buildDir/generated/rish/debug/assets"))
         release.assets.srcDir(file("$buildDir/generated/rish/release/assets"))
     }
@@ -123,6 +130,7 @@ afterEvaluate {
     if (tasks.findByName('optimizeReleaseResources') != null) {
         tasks.getByName('optimizeReleaseResources').finalizedBy(collapseReleaseResourceNames)
     }
+    tasks.getByName('preBuild').dependsOn(syncNotices)
     tasks.getByName('preReleaseBuild').dependsOn(':shell:copyReleaseShellDex')
     tasks.getByName('preDebugBuild').dependsOn(':shell:copyDebugShellDex')
     tasks.getByName('mergeReleaseAssets').dependsOn(':shell:copyReleaseShellDex')

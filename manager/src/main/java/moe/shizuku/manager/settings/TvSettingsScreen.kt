@@ -2,6 +2,9 @@
 
 package moe.shizuku.manager.settings
 
+import moe.shizuku.manager.session.OfflineRestart
+import moe.shizuku.manager.session.label
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +33,7 @@ import moe.shizuku.manager.ui.compose.TvTwoPaneLayout
 
 @Composable
 fun TvSettingsScreen(
+    onOfflineClick: () -> Unit,
     onNavigateUp: () -> Unit,
     startOnBoot: Boolean,
     onStartOnBootChange: (Boolean) -> Unit,
@@ -80,6 +84,8 @@ fun TvSettingsScreen(
     isDialogOpen: Boolean = false
 ) {
     val initialFocusRequester = remember { FocusRequester() }
+    val offline by OfflineRestart.state.collectAsState()
+    val offlineFocus = remember { FocusRequester() }
     val bootMethodFocusRequester = remember { FocusRequester() }
     val bootTimeoutFocusRequester = remember { FocusRequester() }
     val bootRetriesFocusRequester = remember { FocusRequester() }
@@ -211,6 +217,18 @@ fun TvSettingsScreen(
                 TvSectionHeader(
                     text = stringResource(R.string.settings_adb_options_section),
                     modifier = Modifier.padding(top = 12.dp)
+                )
+            }
+            item {
+                TvSettingsClickRow(
+                    title = stringResource(R.string.offline_title),
+                    summary = stringResource(offline.mode.label),
+                    icon = R.drawable.ic_server_restart,
+                    modifier = Modifier.focusRequester(offlineFocus),
+                    onClick = {
+                        lastDialogTrigger = offlineFocus
+                        onOfflineClick()
+                    }
                 )
             }
             item {

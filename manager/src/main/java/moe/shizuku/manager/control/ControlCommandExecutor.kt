@@ -1,5 +1,7 @@
 package moe.shizuku.manager.control
 
+import moe.shizuku.manager.session.OfflineRestart
+import moe.shizuku.manager.session.OfflineMode
 import android.content.Context
 import android.os.Bundle
 import android.util.Log
@@ -22,6 +24,7 @@ import moe.shizuku.manager.utils.EnvironmentUtils
 import rikka.shizuku.Shizuku
 
 interface ControlRuntime {
+    fun offlinePhase(): String = "idle"
     fun isServerRunning(): Boolean
     fun getServerUid(): Int
     fun getServerVersion(): Int
@@ -79,6 +82,7 @@ object NightzukuControlRuntime : ControlRuntime {
         }
     }
 
+    override fun offlinePhase(): String = OfflineRestart.state.value.phase.name.lowercase()
     override fun isServerRunning(): Boolean = pingServer()
 
     override fun getServerUid(): Int = if (isServerRunning()) {
@@ -130,6 +134,10 @@ object NightzukuControlRuntime : ControlRuntime {
 
     override fun startServer(context: Context, mode: String): Boolean {
         val resolvedMode = resolveLaunchMode(mode)
+        if (OfflineRestart.state.value.active) {
+            if (resolvedMode == LaunchMethod.ADB) return OfflineRestart.resume()
+            OfflineRestart.end()
+        }
 
         return if (resolvedMode == LaunchMethod.ROOT) {
             if (!isRooted()) return false
@@ -142,10 +150,14 @@ object NightzukuControlRuntime : ControlRuntime {
         }
     }
 
-    override fun cancelPendingRevive() = NightDogClient.markIntentionalStop()
+    override fun cancelPendingRevive() {
+        OfflineRestart.end()
+        NightDogClient.markIntentionalStop()
+    }
 
     override fun stopServer(pauseNightDog: Boolean): Boolean {
         if (!isServerRunning()) return false
+        OfflineRestart.end()
         NightDogClient.markIntentionalStop()
         if (pauseNightDog && isNightDogEnabled()) {
             runCatching { NightDogClient.setEnabled(false) }
@@ -165,6 +177,15 @@ object NightzukuControlRuntime : ControlRuntime {
             return false
         }
         val wasRunning = isServerRunning()
+        val offline = OfflineRestart.state.value
+        if (resolvedMode == LaunchMethod.ADB && offline.active) return OfflineRestart.resume()
+        if (resolvedMode == LaunchMethod.ROOT && offline.active) OfflineRestart.end()
+        if (resolvedMode == LaunchMethod.ADB && wasRunning &&
+            offline.mode != OfflineMode.DISABLED && getServerUid() == 2000
+        ) {
+            if (pauseNightDog && isNightDogEnabled()) setNightDogEnabled(false)
+            return OfflineRestart.request(standby = false)
+        }
         if (wasRunning) {
             NightDogClient.markIntentionalStop()
             if (pauseNightDog && isNightDogEnabled()) {
@@ -266,12 +287,13 @@ object ControlCommandExecutor {
 
             ControlProtocol.CMD_STOP -> {
                 if (!rt.isServerRunning()) {
+                    val parked = rt.offlinePhase() == "standby"
                     rt.cancelPendingRevive()
                     buildStatusBundle(
                         rt = rt,
                         ok = true,
-                        code = ControlProtocol.CODE_ALREADY_STOPPED,
-                        message = "Server is already stopped",
+                        code = if (parked) ControlProtocol.CODE_OK else ControlProtocol.CODE_ALREADY_STOPPED,
+                        message = if (parked) "Offline session ended" else "Server is already stopped",
                         command = normalizedCmd
                     )
                 } else {
@@ -381,6 +403,7 @@ object ControlCommandExecutor {
         putString(ControlProtocol.RESP_MESSAGE, message)
         putString(ControlProtocol.RESP_COMMAND, command)
         putBoolean(ControlProtocol.RESP_RUNNING, rt.isServerRunning())
+        putString(ControlProtocol.RESP_OFFLINE_PHASE, rt.offlinePhase())
         putInt(ControlProtocol.RESP_UID, rt.getServerUid())
         putInt(ControlProtocol.RESP_VERSION, rt.getServerVersion())
         putBoolean(ControlProtocol.RESP_NIGHTDOG_ENABLED, rt.isNightDogEnabled())

@@ -87,6 +87,7 @@ class SettingsActivity : AppActivity() {
                             depth = { it.depth }
                         ) { _ ->
                             WearSettingsScreen(
+                                onOfflineClick = { state.showOfflineDialog = true },
                                 startOnBoot = state.startOnBoot,
                                 onStartOnBootChange = { state.updateStartOnBoot(it) },
                                 adbTcpMode = state.adbTcpMode,
@@ -151,6 +152,7 @@ class SettingsActivity : AppActivity() {
 
                                 else -> {
                                     TvSettingsScreen(
+                                        onOfflineClick = { state.showOfflineDialog = true },
                                         onNavigateUp = { finish() },
                                         startOnBoot = state.startOnBoot,
                                         onStartOnBootChange = { state.updateStartOnBoot(it) },

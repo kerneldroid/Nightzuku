@@ -123,3 +123,14 @@ Common `code` values: `OK`, `STARTING`, `ALREADY_RUNNING`, `ALREADY_STOPPED`, `D
 - `manager/src/main/java/moe/shizuku/manager/control/NightControlReceiver.kt`
 - `manager/src/main/java/moe/shizuku/manager/control/ControlAccessRequestActivity.kt`
 - `manager/src/main/java/moe/shizuku/manager/control/ControlSettingsContent.kt`
+
+## Offline restart
+
+With [Offline restart](offline-restart.md) enabled, a restart resolving to ADB
+uses the live shell session when possible. While parked, an ADB start or
+restart resumes the session and stop releases it. Existing authorization
+scopes still apply. Entering standby requires the manager UI.
+
+The response field `offline_phase` can be `idle`, `stopping`, `standby`,
+`starting`, `expired` or `failed`. The `running` field still reports the
+server state. Check status again after a start request.

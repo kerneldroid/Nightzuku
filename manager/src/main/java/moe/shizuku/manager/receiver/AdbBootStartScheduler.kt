@@ -1,5 +1,6 @@
 package moe.shizuku.manager.receiver
 
+import moe.shizuku.manager.session.OfflineRestart
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -184,6 +185,7 @@ class AdbBootStartJobService : JobService() {
     }
 
     private suspend fun executeAdbStart(bootCount: Int, manualControl: Boolean, reviveId: Long?): Outcome {
+        if (OfflineRestart.state.value.active) return Outcome.DONE
         if (Shizuku.pingBinder()) {
             if (!manualControl) markBootHandled(bootCount)
             clearFallbackNotification()
@@ -297,6 +299,7 @@ class AdbBootStartJobService : JobService() {
                     }
                     try {
                         client.connect()
+                        if (OfflineRestart.state.value.active) return true
                         if (reviveId != null && !NightDogClient.canRevive(reviveId)) return true
                         client.shellCommand(Starter.internalCommand, null)
                         if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {

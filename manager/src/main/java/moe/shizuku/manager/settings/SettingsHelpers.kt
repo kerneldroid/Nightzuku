@@ -191,6 +191,7 @@ internal class SettingsUiState(
     var bootMaxRetries by mutableIntStateOf(ShizukuSettings.getBootMaxRetries())
     var bootFallbackNotification by mutableStateOf(ShizukuSettings.isBootFallbackNotificationEnabled())
 
+    var showOfflineDialog by mutableStateOf(false)
     var showBootMethodDialog by mutableStateOf(false)
     var showBootTimeoutDialog by mutableStateOf(false)
     var showBootRetriesDialog by mutableStateOf(false)
@@ -215,7 +216,8 @@ internal class SettingsUiState(
     var recreateTick by mutableIntStateOf(0)
 
     val isAnyDialogOpen: Boolean
-        get() = showLanguageDialog ||
+        get() = showOfflineDialog ||
+            showLanguageDialog ||
             showNightDialog ||
             showBootMethodDialog ||
             showBootTimeoutDialog ||

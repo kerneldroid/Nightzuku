@@ -1,5 +1,12 @@
 package moe.shizuku.manager.home
 
+import moe.shizuku.manager.session.OfflineRestart
+import moe.shizuku.manager.session.actions
+import moe.shizuku.manager.session.message
+import moe.shizuku.manager.session.standbyLabel
+import moe.shizuku.manager.session.SessionPhase
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,6 +75,7 @@ internal fun WearHomeScreen(
 ) {
     val status = serviceResource?.data ?: ServiceStatus()
     val running = status.isRunning
+    val offline by OfflineRestart.state.collectAsState()
     val grantedCount = grantedResource?.data ?: 0
     val canUseWirelessAdb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || EnvironmentUtils.getAdbTcpPort() > 0
     val appVersion = BuildConfig.VERSION_NAME.substringBefore(".r")
@@ -128,7 +136,9 @@ internal fun WearHomeScreen(
                     },
                     title = {
                         WearText(
-                            text = if (running) {
+                            text = if (offline.active) {
+                                stringResource(checkNotNull(offline.message))
+                            } else if (running) {
                                 stringResource(R.string.home_status_service_is_running, stringResource(R.string.app_name))
                             } else {
                                 stringResource(R.string.home_status_service_not_running, stringResource(R.string.app_name))
@@ -139,7 +149,9 @@ internal fun WearHomeScreen(
                     },
                     subtitle = {
                         WearText(
-                            text = if (running) {
+                            text = if (offline.phase == SessionPhase.STANDBY) {
+                                offline.standbyLabel()
+                            } else if (running) {
                                 "$appVersion · $modeLabel · UID ${status.uid}"
                             } else {
                                 "v$appVersion · Android ${Build.VERSION.RELEASE}"
@@ -151,6 +163,19 @@ internal fun WearHomeScreen(
                 )
             }
 
+            if (offline.phase == SessionPhase.FAILED || offline.phase == SessionPhase.EXPIRED) {
+                item { WearText(stringResource(checkNotNull(offline.message))) }
+            }
+            offline.actions(isPrimaryUser, running, status.uid).forEach { action ->
+                item {
+                    WearFilledTonalButton(
+                        onClick = action::perform,
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec),
+                        label = { WearText(stringResource(action.label)) }
+                    )
+                }
+            }
             if (running) {
                 item {
                     WearButton(
@@ -204,7 +229,7 @@ internal fun WearHomeScreen(
                         }
                     )
                 }
-            } else {
+            } else if (!offline.active) {
                 if (isRooted) {
                     item {
                         WearButton(
@@ -347,7 +372,7 @@ internal fun WearHomeScreen(
                 )
             }
 
-            if (running) {
+            if (running && !offline.active) {
                 item {
                     WearFilledTonalButton(
                         onClick = onStop,

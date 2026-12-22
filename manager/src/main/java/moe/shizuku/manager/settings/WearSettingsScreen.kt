@@ -1,5 +1,9 @@
 package moe.shizuku.manager.settings
 
+import moe.shizuku.manager.session.OfflineRestart
+import moe.shizuku.manager.session.label
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +41,7 @@ import moe.shizuku.manager.ui.compose.WearScreenTitle
 
 @Composable
 fun WearSettingsScreen(
+    onOfflineClick: () -> Unit,
     startOnBoot: Boolean,
     onStartOnBootChange: (Boolean) -> Unit,
     adbTcpMode: Boolean,
@@ -63,6 +68,7 @@ fun WearSettingsScreen(
     onUseSystemColorChange: (Boolean) -> Unit,
     onLabFeaturesClick: () -> Unit
 ) {
+    val offline by OfflineRestart.state.collectAsState()
     val startOnBootTitle = stringResource(R.string.settings_start_on_boot)
     val adbTcpTitle = stringResource(R.string.settings_adb_tcp_mode_title)
     val adbTcpSummary = "tcpip:$adbTcpPort"
@@ -112,6 +118,17 @@ fun WearSettingsScreen(
                         .transformedHeight(this, transformationSpec),
                     transformation = SurfaceTransformation(transformationSpec),
                     label = { WearText(startOnBootTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    icon = { WearIcon(Icons.Rounded.RestartAlt, contentDescription = null) }
+                )
+            }
+
+            item {
+                WearFilledTonalButton(
+                    onClick = onOfflineClick,
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                    transformation = SurfaceTransformation(transformationSpec),
+                    label = { WearText(stringResource(R.string.offline_title)) },
+                    secondaryLabel = { WearText(stringResource(offline.mode.label)) },
                     icon = { WearIcon(Icons.Rounded.RestartAlt, contentDescription = null) }
                 )
             }

@@ -1,5 +1,6 @@
 package moe.shizuku.manager.service
 
+import moe.shizuku.manager.session.OfflineRestart
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -145,6 +146,7 @@ class DirectBootStartService : Service() {
         manualControl: Boolean = false,
         forcedLaunchMode: Int = LaunchMethod.UNKNOWN
     ) {
+        if (OfflineRestart.state.value.active) return
         if (!manualControl && !ShizukuSettings.isStartOnBootEnabled()) {
             return
         }
@@ -220,6 +222,7 @@ class DirectBootStartService : Service() {
             Shell.getCachedShell()?.close()
             throw IllegalStateException("Launch mode is ROOT but no root shell is available")
         }
+        if (OfflineRestart.state.value.active) return false
         val result = Shell.cmd(Starter.internalCommand).exec()
         return result.isSuccess
     }
@@ -458,6 +461,7 @@ class DirectBootStartService : Service() {
                 }
                 try {
                     client.connect()
+                    if (OfflineRestart.state.value.active) throw CancellationException("Offline session active")
                     reviveId?.let { if (!NightDogClient.canRevive(it)) throw CancellationException("Recovery canceled") }
                     client.shellCommand(Starter.internalCommand, null)
                     if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {

@@ -440,4 +440,22 @@
     <string name="control_rotate_key_button">Перевипустити</string>
     <string name="control_revoke_button">Відкликати</string>
     <string name="control_copied_toast">Скопійовано</string>
+
+    <string name="offline_title">Перезапуск без Wi-Fi</string>
+    <string name="offline_restart_only">Лише перезапуск</string>
+    <string name="offline_quarter_hour">Очікування · 15 хвилин</string>
+    <string name="offline_hour">Очікування · 1 година</string>
+    <string name="offline_six_hours">Очікування · 6 годин</string>
+    <string name="offline_session">Очікування · До кінця сеансу</string>
+    <string name="offline_restart_hint">Перезапуск активного сервера ADB без Wi-Fi.</string>
+    <string name="offline_standby_hint">Під час очікування сервер зупинено, але доступ shell діє, доки працює процес менеджера. Повна зупинка завершує сеанс.</string>
+    <string name="offline_stopping">Зупинка сервера…</string>
+    <string name="offline_standby">Режим очікування</string>
+    <string name="offline_starting">Запуск сервера…</string>
+    <string name="offline_expired">Сеанс завершено. Запустіть Nightzuku знову.</string>
+    <string name="offline_failed">Перезапуск недоступний. Перевірте журнал налагодження.</string>
+    <string name="offline_suspend">Перейти в режим очікування</string>
+    <string name="offline_resume">Відновити без Wi-Fi</string>
+    <string name="offline_end">Завершити сеанс</string>
+    <string name="offline_until">Доступно до %1$s</string>
 </resources>

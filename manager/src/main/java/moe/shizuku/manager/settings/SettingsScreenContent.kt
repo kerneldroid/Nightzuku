@@ -2,6 +2,9 @@
 
 package moe.shizuku.manager.settings
 
+import moe.shizuku.manager.session.OfflineRestart
+import moe.shizuku.manager.session.OfflineMode
+import moe.shizuku.manager.session.label
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.appcompat.app.AppCompatDelegate
@@ -320,7 +323,8 @@ private fun StartupCategorySection(state: SettingsUiState) {
             state.adbTcpMode -> 2
             else -> 1
         }
-        val adbOptionsCount = legacyTcpRows + 2
+        val offline by OfflineRestart.state.collectAsState()
+        val adbOptionsCount = legacyTcpRows + 3
         SettingsSection(stringResource(R.string.settings_adb_options_section)) {
             if (legacyTcpRows > 0) {
                 SettingsSwitchItem(
@@ -369,6 +373,14 @@ private fun StartupCategorySection(state: SettingsUiState) {
                     ShizukuSettings.setDisableUsbAdbOnStopEnabled(enabled)
                     state.disableUsbAdbOnStop = enabled
                 }
+            )
+            SettingsItem(
+                index = legacyTcpRows + 2,
+                count = adbOptionsCount,
+                icon = R.drawable.ic_server_restart,
+                title = stringResource(R.string.offline_title),
+                summary = stringResource(offline.mode.label),
+                onClick = { state.showOfflineDialog = true }
             )
         }
     }
@@ -659,6 +671,30 @@ internal fun SettingsDialogsHost(
     nightLabels: List<String>,
     onRecreate: () -> Unit
 ) {
+    if (state.showOfflineDialog) {
+        val offline by OfflineRestart.state.collectAsState()
+        PlatformChoiceDialog(
+            isWatch = isWatch,
+            isTv = isTv,
+            title = stringResource(R.string.offline_title),
+            choices = OfflineMode.entries.map { mode ->
+                val summary = when (mode) {
+                    OfflineMode.DISABLED -> null
+                    OfflineMode.RESTART -> stringResource(R.string.offline_restart_hint)
+                    OfflineMode.QUARTER_HOUR -> stringResource(R.string.offline_standby_hint)
+                    else -> null
+                }
+                ChoiceOption(title = stringResource(mode.label), summary = summary)
+            },
+            selectedIndex = offline.mode.ordinal,
+            onDismiss = { state.showOfflineDialog = false },
+            onSelect = { index ->
+                OfflineRestart.configure(OfflineMode.entries[index])
+                state.showOfflineDialog = false
+            }
+        )
+    }
+
     if (state.showLanguageDialog) {
         val choices = remember(localeOptions) {
             localeOptions.map {

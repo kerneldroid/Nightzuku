@@ -40,6 +40,12 @@ class ControlSystemTest {
     }
 
     private class FakeRuntime : ControlRuntime {
+        var parked = false
+        override fun offlinePhase() = if (parked) "standby" else "idle"
+        override fun cancelPendingRevive() {
+            parked = false
+        }
+
         var running = false
         var uid = 2000
         var version = 13
@@ -466,6 +472,20 @@ class ControlSystemTest {
         )
         assertTrue(second is AuthDecision.Denied)
         assertEquals(ControlProtocol.CODE_INVALID_CHALLENGE, (second as AuthDecision.Denied).code)
+    }
+
+    @Test
+    fun stopReleasesParkedSessionWithoutTryingAnotherLaunch() {
+        val config = ControlConfig(enabled = true)
+        fakeRuntime.parked = true
+        val status = ControlCommandExecutor.execute(context, config, ControlProtocol.CMD_STATUS)
+        assertFalse(status.getBoolean(ControlProtocol.RESP_RUNNING))
+        assertEquals("standby", status.getString(ControlProtocol.RESP_OFFLINE_PHASE))
+        val result = ControlCommandExecutor.execute(context, config, ControlProtocol.CMD_STOP)
+        assertEquals(ControlProtocol.CODE_OK, result.getString(ControlProtocol.RESP_CODE))
+        assertEquals("idle", result.getString(ControlProtocol.RESP_OFFLINE_PHASE))
+        assertEquals(0, fakeRuntime.startCount)
+        assertEquals(0, fakeRuntime.stopCount)
     }
 
     @Test

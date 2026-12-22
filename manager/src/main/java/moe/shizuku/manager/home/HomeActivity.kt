@@ -1,5 +1,6 @@
 package moe.shizuku.manager.home
 
+import moe.shizuku.manager.session.OfflineRestart
 import moe.shizuku.manager.utils.Logger.LOGGER
 
 import android.Manifest
@@ -202,6 +203,7 @@ abstract class HomeActivity : AppActivity() {
                         HomeStopDialog(
                             onDismiss = { showStopDialog = false },
                             onConfirm = {
+                                OfflineRestart.end()
                                 val appCtx = applicationContext
                                 moe.shizuku.manager.nightdog.NightDogClient.markIntentionalStop()
                                 Thread {

@@ -99,6 +99,7 @@ object ControlProtocol {
     const val RESP_RUNNING = "running"
     const val RESP_UID = "uid"
     const val RESP_VERSION = "version"
+    const val RESP_OFFLINE_PHASE = "offline_phase"
     const val RESP_NIGHTDOG_ENABLED = "nightdog_enabled"
     const val RESP_TIMESTAMP = "timestamp"
     const val RESP_NONCE = "nonce"

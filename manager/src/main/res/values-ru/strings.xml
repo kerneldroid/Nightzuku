@@ -441,4 +441,22 @@
     <string name="adb_pairing_auto_enable_accessibility">Включите сервис автоопределения Nightzuku в «Спец. возможностях», затем откройте «Отладка по Wi-Fi» → «Подключить устройство с помощью кода».</string>
     <string name="adb_pairing_auto_description">Считывает код подключения по Wi-Fi из системного диалога «Настроек» в течение 2 минут по запросу Nightzuku. Отключается автоматически после подключения, по таймауту или при запуске без запроса.</string>
     <string name="stub_notice_message">Nightzuku совместим с клиентами Shizuku API. Если приложению требуется именно пакет Shizuku, загрузите отдельный Nightzuku Stub APK из GitHub Releases. Заглушка не публикуется в Google Play и не встроена в исходники Nightzuku из-за лицензионных ограничений. Не устанавливайте её одновременно с официальным приложением Shizuku.</string>
+
+    <string name="offline_title">Перезапуск без Wi-Fi</string>
+    <string name="offline_restart_only">Только перезапуск</string>
+    <string name="offline_quarter_hour">Ожидание · 15 минут</string>
+    <string name="offline_hour">Ожидание · 1 час</string>
+    <string name="offline_six_hours">Ожидание · 6 часов</string>
+    <string name="offline_session">Ожидание · До конца сеанса</string>
+    <string name="offline_restart_hint">Перезапуск работающего сервера ADB без Wi-Fi.</string>
+    <string name="offline_standby_hint">В режиме ожидания сервер остановлен, но доступ shell сохраняется, пока жив процесс менеджера. Полная остановка завершает сеанс.</string>
+    <string name="offline_stopping">Остановка сервера…</string>
+    <string name="offline_standby">Режим ожидания</string>
+    <string name="offline_starting">Запуск сервера…</string>
+    <string name="offline_expired">Сеанс завершён. Запустите Nightzuku заново.</string>
+    <string name="offline_failed">Перезапуск недоступен. Проверьте журнал отладки.</string>
+    <string name="offline_suspend">Перейти в режим ожидания</string>
+    <string name="offline_resume">Возобновить без Wi-Fi</string>
+    <string name="offline_end">Завершить сеанс</string>
+    <string name="offline_until">Доступно до %1$s</string>
 </resources>

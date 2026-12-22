@@ -2,6 +2,12 @@
 
 package moe.shizuku.manager.home
 
+import moe.shizuku.manager.session.OfflineRestart
+import moe.shizuku.manager.session.actions
+import moe.shizuku.manager.session.message
+import moe.shizuku.manager.session.standbyLabel
+import moe.shizuku.manager.session.SessionPhase
+import moe.shizuku.manager.session.SessionAction
 import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -91,6 +97,7 @@ internal fun TVHomeScreen(
     val status = serviceResource?.data ?: ServiceStatus()
     val grantedCount = grantedResource?.data ?: 0
     val running = status.isRunning
+    val offline by OfflineRestart.state.collectAsState()
     val adbPermission = status.permission
     val canUseWirelessAdb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || EnvironmentUtils.getAdbTcpPort() > 0
     val smartLogState by SmartLogManager.uiState.collectAsState()
@@ -111,6 +118,7 @@ internal fun TVHomeScreen(
     val lazyListState = rememberLazyListState()
     val initialFocusRequester = remember { FocusRequester() }
     val refreshFocusRequester = remember { FocusRequester() }
+    val resumeFocusRequester = remember { FocusRequester() }
     val primaryTargetIsManageApps = adbPermission && running
     val primaryTargetIsRoot = !primaryTargetIsManageApps && isPrimaryUser && isRooted
     val primaryTargetIsWireless = !primaryTargetIsManageApps && !primaryTargetIsRoot && isPrimaryUser && canUseWirelessAdb
@@ -146,8 +154,12 @@ internal fun TVHomeScreen(
         null
     }
 
-    LaunchedEffect(running, adbPermission) {
-        if (running && adbPermission) {
+    LaunchedEffect(running, adbPermission, offline.phase) {
+        if (offline.phase == SessionPhase.STANDBY && isPrimaryUser) {
+            lazyListState.scrollToItem(0)
+            withFrameNanos { }
+            runCatching { resumeFocusRequester.requestFocus() }
+        } else if (running && adbPermission) {
             lazyListState.scrollToItem(0)
             withFrameNanos { }
             val focused = runCatching {
@@ -163,7 +175,7 @@ internal fun TVHomeScreen(
         }
     }
 
-    val statusAccent = if (running) {
+    val statusAccent = if (running || offline.active) {
         TvMaterialTheme.colorScheme.primary
     } else {
         TvMaterialTheme.colorScheme.error
@@ -199,7 +211,15 @@ internal fun TVHomeScreen(
                 label = R.string.action_about,
                 onClick = onAbout
             )
-            if (running) {
+            offline.actions(isPrimaryUser, running, status.uid).forEach { action ->
+                TvMenuButton(
+                    icon = action.icon,
+                    label = action.label,
+                    onClick = action::perform,
+                    modifier = if (action == SessionAction.RESUME) Modifier.focusRequester(resumeFocusRequester) else Modifier
+                )
+            }
+            if (running && !offline.active) {
                 Spacer(Modifier.height(4.dp))
                 TvMenuButton(
                     icon = R.drawable.ic_close_24,
@@ -292,7 +312,7 @@ internal fun TVHomeScreen(
                 }
             }
 
-            if (isPrimaryUser) {
+            if (isPrimaryUser && !offline.active) {
                 item {
                     TvSectionHeader(text = stringResource(R.string.home_adb_title))
                 }
@@ -393,15 +413,23 @@ private fun TvStatusBanner(
 ) {
     val context = LocalContext.current
     val running = status.isRunning
-    val title = if (running) {
+    val offline by OfflineRestart.state.collectAsState()
+    val title = if (offline.active) {
+        stringResource(checkNotNull(offline.message))
+    } else if (running) {
         stringResource(R.string.home_status_service_is_running, stringResource(R.string.app_name))
     } else {
         stringResource(R.string.home_status_service_not_running, stringResource(R.string.app_name))
     }
-    val summary = remember(status, running) { buildServiceSummary(context, status) }
+    val summary = when (offline.phase) {
+        SessionPhase.STANDBY -> offline.standbyLabel()
+        SessionPhase.STARTING, SessionPhase.STOPPING -> stringResource(R.string.offline_title)
+        SessionPhase.FAILED, SessionPhase.EXPIRED -> stringResource(checkNotNull(offline.message))
+        else -> remember(status, running) { buildServiceSummary(context, status) }
+    }
 
     TvStaticCard(
-        danger = !running,
+        danger = !running && !offline.active,
         accent = running,
         shape = TvShapes.Card
     ) {
@@ -417,7 +445,7 @@ private fun TvStatusBanner(
                     .size(48.dp)
                     .clip(TvShapes.IconBox)
                     .background(
-                        if (running) {
+                        if (running || offline.active) {
                             TvMaterialTheme.colorScheme.primary
                         } else {
                             TvMaterialTheme.colorScheme.error
@@ -426,8 +454,12 @@ private fun TvStatusBanner(
                 contentAlignment = Alignment.Center
             ) {
                 ShizukuIcon(
-                    icon = if (running) R.drawable.ic_server_ok_24dp else R.drawable.ic_server_error_24dp,
-                    tint = if (running) {
+                    icon = when {
+                        offline.active -> R.drawable.ic_standby_24
+                        running -> R.drawable.ic_server_ok_24dp
+                        else -> R.drawable.ic_server_error_24dp
+                    },
+                    tint = if (running || offline.active) {
                         TvMaterialTheme.colorScheme.onPrimary
                     } else {
                         TvMaterialTheme.colorScheme.onError
@@ -465,7 +497,7 @@ private fun TvStatusBanner(
                         TvStatusTag(label = "Apps: $grantedCount")
                         TvStatusTag(label = "Android ${Build.VERSION.RELEASE}")
                     } else {
-                        TvStatusTag(label = "Android ${Build.VERSION.RELEASE}", danger = true)
+                        TvStatusTag(label = "Android ${Build.VERSION.RELEASE}", danger = !offline.active)
                     }
                 }
             }

@@ -19,6 +19,7 @@ Googlebook OS support is verified on `dev` (tested on gbOS86 with Wireless debug
 - **App access controls** include session-only grants, a global access pause, and configurable user and profile access.
 - **Client compatibility** covers the native Nightzuku Binder API and the legacy Shizuku interface. You can disable the legacy interface in **Security & Access**.
 - **Automation & Intents** provides a kernel-verified `ContentProvider` (`kerneldroid.nightzuku.control`) and replay-protected HMAC-SHA256 broadcast intents with scoped per-app keys. See [Automation and Intents](docs/automation-and-intents.md).
+- **[Offline restart](docs/offline-restart.md)** lets the owner restart an ADB server without Wi-Fi or keep a temporary standby session. Enable it in Settings.
 - **Service diagnostics** include Debug Logs and [NightDog](docs/nightdog.md), an optional in-server watchdog that recovers stalled threads and system-service binders inside `shizuku_server`.
 
 ADB Modules and LPE Connectors have been removed from the current development branch.
@@ -58,6 +59,7 @@ Licensed under the [Apache License 2.0](LICENSE). Launcher artwork may only be u
 
 ## Credits
 
+- **[MonetSU](https://github.com/monetcarlos2026/MonetSU)** — Offline Restart idea by MonetCarlos.
 - **RikkaApps/Shizuku** — upstream architecture and Binder protocol. [Upstream project](https://github.com/RikkaApps/Shizuku)
 - **Razgame** — app list fix. [Fork](https://github.com/Razgame/Shizuku) · [Nightzuku commit](https://github.com/kerneldroid/Nightzuku/commit/6ea7e74984f860398760f5111a15083ea004c842)
 - **Porter (d4rken-org)** — ideas for signature verification, config ownership, safer permission prompts, and wireless ADB discovery. [Porter](https://github.com/d4rken-org/porter)

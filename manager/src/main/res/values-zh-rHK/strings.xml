@@ -403,4 +403,22 @@
     <string name="control_rotate_key_button">輪替</string>
     <string name="control_revoke_button">撤銷</string>
     <string name="control_copied_toast">已複製</string>
+
+    <string name="offline_title">離線重新啟動</string>
+    <string name="offline_restart_only">僅重新啟動</string>
+    <string name="offline_quarter_hour">待機 · 15 分鐘</string>
+    <string name="offline_hour">待機 · 1 小時</string>
+    <string name="offline_six_hours">待機 · 6 小時</string>
+    <string name="offline_session">待機 · 直到工作階段結束</string>
+    <string name="offline_restart_hint">無需 Wi-Fi 即可重新啟動運行中的 ADB 服務。</string>
+    <string name="offline_standby_hint">待機時服務會停止，但管理員程序運行期間會保留 shell 權限。完全停止會結束工作階段。</string>
+    <string name="offline_stopping">正在停止服務…</string>
+    <string name="offline_standby">待機中</string>
+    <string name="offline_starting">正在啟動服務…</string>
+    <string name="offline_expired">工作階段已結束，請重新啟動 Nightzuku。</string>
+    <string name="offline_failed">無法離線重新啟動，請查看偵錯記錄。</string>
+    <string name="offline_suspend">進入待機</string>
+    <string name="offline_resume">離線恢復</string>
+    <string name="offline_end">結束工作階段</string>
+    <string name="offline_until">可用至 %1$s</string>
 </resources>

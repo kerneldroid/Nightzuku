@@ -1,5 +1,6 @@
 package moe.shizuku.manager.nightdog
 
+import moe.shizuku.manager.session.OfflineRestart
 import android.content.Context
 import android.os.Bundle
 import android.os.IBinder
@@ -72,7 +73,7 @@ object NightDogClient {
     private fun serverAlive() = Shizuku.pingBinder() || NightClient.pingBinder()
 
     internal fun canRevive(id: Long): Boolean =
-        revive.isCurrent(id) && cachedEnabled() && !serverAlive() && revive.isCurrent(id)
+        !OfflineRestart.state.value.active && revive.isCurrent(id) && cachedEnabled() && !serverAlive() && revive.isCurrent(id)
 
     private fun cachedEnabled() = runCatching {
         ShizukuSettings.getPreferences().getBoolean(KEY_NIGHTDOG_ENABLED, false)
@@ -86,7 +87,14 @@ object NightDogClient {
         revive.cancel()
     }
 
+    internal fun restoreAfterFailedStop(server: IBinder) {
+        if (server === Shizuku.getBinder() && server.pingBinder()) {
+            revive.connected(SystemClock.elapsedRealtime())
+        }
+    }
+
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        OfflineRestart.connected()
         revive.connected(SystemClock.elapsedRealtime())
         val ctx = resolveContext() ?: return@OnBinderReceivedListener
         scope.launch {
@@ -105,6 +113,7 @@ object NightDogClient {
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         _watchdogStatus.value = null
+        if (OfflineRestart.state.value.active) return@OnBinderDeadListener
         val ticket = revive.died(SystemClock.elapsedRealtime()) ?: return@OnBinderDeadListener
         val ctx = resolveContext() ?: return@OnBinderDeadListener
         if (!cachedEnabled()) return@OnBinderDeadListener

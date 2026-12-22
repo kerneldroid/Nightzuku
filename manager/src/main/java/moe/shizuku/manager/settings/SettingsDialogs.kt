@@ -168,6 +168,7 @@ internal fun WearChoiceDialog(
     onDismiss: () -> Unit,
     onSelect: (Int) -> Unit
 ) {
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
     moe.shizuku.manager.ui.compose.WearShizukuTheme {
         val transformationSpec = rememberTransformationSpec()
         androidx.compose.foundation.layout.Box(
@@ -214,7 +215,8 @@ internal fun WearChoiceDialog(
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec),
                                 transformation = SurfaceTransformation(transformationSpec),
-                                label = { WearText(choiceTitle) }
+                                label = { WearText(choiceTitle) },
+                                secondaryLabel = choices[index].summary?.let { hint -> { WearText(hint) } }
                             )
                         }
                     }
