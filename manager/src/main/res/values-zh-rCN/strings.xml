@@ -154,6 +154,7 @@
     <string name="grant_dialog_button_allow_onetime">仅限这一次</string>
     <string name="grant_dialog_button_allow_always">始终允许</string>
     <string name="grant_dialog_button_deny">拒绝</string>
+    <string name="starter_confirmation_failed">启动命令已结束，但 Nightzuku 未连接到服务。请检查启动日志后重试。</string>
     <string name="starter">启动器</string>
     <string name="start_with_root_failed">无法启动服务：未授予 Root 权限或设备未 Root。</string>
     <string name="dialog_cannot_open_browser_title">无法启动浏览器</string>

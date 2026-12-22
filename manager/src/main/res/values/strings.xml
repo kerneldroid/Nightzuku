@@ -189,6 +189,7 @@ With %1$s, in any terminal app, you can connect to and interact with the shell r
     <string name="grant_dialog_button_deny">"Deny"</string>
 
     <!-- Starter -->
+    <string name="starter_confirmation_failed">The start command finished, but Nightzuku did not connect to the service. Check the startup log and try again.</string>
     <string name="starter">Starter</string>
     <string name="starting_root_shell" translatable="false">Starting root shell…</string>
     <string name="start_with_root_failed">Can\'t start service because root permission is not granted or this device is not rooted.</string>

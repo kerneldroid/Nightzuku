@@ -7,7 +7,6 @@ package moe.shizuku.manager.starter
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
@@ -83,14 +82,15 @@ import rikka.shizuku.Shizuku
 
 private class NotRootedException : Exception()
 
+private class StarterConfirmationException :
+    Exception("Starter command finished but no live service Binder arrived")
+
 class StarterActivity : AppActivity() {
 
-    private var waitingForService = false
     private var binderReceivedListener: Shizuku.OnBinderReceivedListener? = null
 
     private val viewModel by viewModels {
         ViewModel(
-            this,
             intent.getBooleanExtra(EXTRA_IS_ROOT, true),
             intent.getStringExtra(EXTRA_HOST),
             intent.getIntExtra(EXTRA_PORT, 0),
@@ -104,6 +104,10 @@ class StarterActivity : AppActivity() {
             Shizuku.removeBinderReceivedListener(it)
             binderReceivedListener = null
         }
+    }
+
+    private fun finishIfServiceRunning() {
+        if (!isFinishing && !isDestroyed && Shizuku.pingBinder()) finish()
     }
 
     private fun copyLogToClipboard(text: String) {
@@ -123,26 +127,11 @@ class StarterActivity : AppActivity() {
             return
         }
 
-        viewModel.output.observe(this) {
-            val output = it.data.orEmpty().trim()
-            if (!waitingForService && output.endsWith("info: shizuku_starter exit with 0")) {
-                waitingForService = true
-                viewModel.appendOutput("")
-                viewModel.appendOutput("Waiting for service...")
-            }
+        viewModel.serviceConfirmed.observe(this) { confirmed ->
+            if (confirmed) finishIfServiceRunning()
         }
-
-        val listener = object : Shizuku.OnBinderReceivedListener {
-            override fun onBinderReceived() {
-                Shizuku.removeBinderReceivedListener(this)
-                binderReceivedListener = null
-                runOnUiThread {
-                    viewModel.appendOutput("Service started")
-                    if (!isFinishing) {
-                        finish()
-                    }
-                }
-            }
+        val listener = Shizuku.OnBinderReceivedListener {
+            runOnUiThread { finishIfServiceRunning() }
         }
         binderReceivedListener = listener
         Shizuku.addBinderReceivedListenerSticky(listener)
@@ -161,6 +150,7 @@ class StarterActivity : AppActivity() {
                         when (outputResource?.error) {
                             is AdbKeyException -> R.string.adb_error_key_store
                             is NotRootedException -> R.string.start_with_root_failed
+                            is StarterConfirmationException -> R.string.starter_confirmation_failed
                             is ConnectException -> R.string.cannot_connect_port
                             is AdbPairingRequiredException, is SSLProtocolException -> R.string.adb_pair_required
                             else -> 0
@@ -290,7 +280,6 @@ class StarterActivity : AppActivity() {
 }
 
 private class ViewModel(
-    context: Context,
     private val isRoot: Boolean,
     private val host: String?,
     private val port: Int,
@@ -301,7 +290,9 @@ private class ViewModel(
     private val outputLock = Any()
     private val _output = MutableLiveData<Resource<String>>()
 
-    val output = _output as LiveData<Resource<String>>
+    val output: LiveData<Resource<String>> = _output
+    private val _serviceConfirmed = MutableLiveData<Boolean>()
+    val serviceConfirmed: LiveData<Boolean> = _serviceConfirmed
 
     init {
         try {
@@ -315,11 +306,13 @@ private class ViewModel(
         }
     }
 
-    fun appendOutput(line: String) {
-        synchronized(outputLock) {
-            sb.appendLine(line)
+    private suspend fun confirmService() {
+        appendLine("\nWaiting for service...")
+        if (awaitStarterConfirmation(isServiceAlive = Shizuku::pingBinder)) {
+            _serviceConfirmed.postValue(true)
+        } else {
+            postResult(StarterConfirmationException())
         }
-        postResult()
     }
 
     private fun appendRaw(value: String?) {
@@ -361,27 +354,34 @@ private class ViewModel(
         postResult()
 
         viewModelScope.launch(Dispatchers.IO) {
-            if (!Shell.getShell().isRoot) {
-                Shell.getCachedShell()?.close()
-                appendLine("\nCan't open root shell, try again...")
+            try {
                 if (!Shell.getShell().isRoot) {
-                    appendLine("\nStill not :(")
-                    postResult(NotRootedException())
-                    return@launch
+                    Shell.getCachedShell()?.close()
+                    appendLine("\nCan't open root shell, try again...")
+                    if (!Shell.getShell().isRoot) {
+                        appendLine("\nStill not :(")
+                        postResult(NotRootedException())
+                        return@launch
+                    }
                 }
-            }
 
-            Shell.cmd(Starter.internalCommand).to(object : CallbackList<String?>() {
-                override fun onAddElement(s: String?) {
-                    appendRaw(s)
-                }
-            }).submit {
-                if (it.code != 0) {
+                val result = Shell.cmd(Starter.internalCommand).to(object : CallbackList<String?>() {
+                    override fun onAddElement(s: String?) {
+                        appendRaw(s)
+                    }
+                }).exec()
+                if (result.isSuccess) {
+                    confirmService()
+                } else {
                     appendLine("\nSend this to developer may help solve the problem.")
                     postResult(
-                        IllegalStateException("shizuku_starter root command exited with code ${it.code}")
+                        IllegalStateException("shizuku_starter root command exited with code ${result.code}")
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                postResult(e)
             }
         }
     }
@@ -441,6 +441,8 @@ private class ViewModel(
                 } finally {
                     moe.shizuku.manager.adb.AdbSettings.endAdbStartSession()
                 }
+            }.onSuccess {
+                confirmService()
             }.onFailure {
                 if (it is CancellationException) throw it
                 it.printStackTrace()

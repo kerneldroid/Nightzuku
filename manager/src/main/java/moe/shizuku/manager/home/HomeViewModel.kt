@@ -1,20 +1,20 @@
 package moe.shizuku.manager.home
 
 import android.content.pm.PackageManager
+import androidx.annotation.MainThread
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import moe.shizuku.manager.BuildConfig
-import moe.shizuku.manager.Manifest
+import kotlinx.coroutines.withContext
 import moe.shizuku.manager.model.ServiceStatus
 import moe.shizuku.manager.utils.Logger.LOGGER
-import moe.shizuku.manager.utils.ShizukuSystemApis
 import moe.shizuku.manager.utils.SmartLogManager
-import moe.shizuku.manager.utils.UserHandleCompat
 import rikka.lifecycle.Resource
 import rikka.shizuku.Shizuku
 
@@ -22,6 +22,8 @@ class HomeViewModel : ViewModel() {
 
     private val _serviceStatus = MutableLiveData<Resource<ServiceStatus>>()
     val serviceStatus = _serviceStatus as LiveData<Resource<ServiceStatus>>
+
+    private var refresh: Job? = null
 
     private fun load(): ServiceStatus {
         if (!Shizuku.pingBinder()) {
@@ -42,21 +44,23 @@ class HomeViewModel : ViewModel() {
         val permissionTest =
             Shizuku.checkRemotePermission("android.permission.GRANT_RUNTIME_PERMISSIONS") == PackageManager.PERMISSION_GRANTED
 
-        // Check Nightzuku's own permission rather than legacy moe.shizuku.manager.permission.API_V23
-        ShizukuSystemApis.checkPermission(Manifest.permission.API, BuildConfig.APPLICATION_ID, UserHandleCompat.myUserId())
         return ServiceStatus(uid, apiVersion, patchVersion, seContext, permissionTest)
     }
 
+    @MainThread
     fun reload() {
-        viewModelScope.launch(Dispatchers.IO) {
+        // A dead/received binder callback or a new foreground visit supersedes older reads.
+        refresh?.cancel()
+        refresh = viewModelScope.launch {
             try {
-                val status = load()
-                _serviceStatus.postValue(Resource.success(status))
+                val status = withContext(Dispatchers.IO) { load() }
+                _serviceStatus.value = Resource.success(status)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
+                ensureActive()
                 SmartLogManager.recordManagerError("HOME_STATUS_RELOAD", "Failed to query service status", e)
-                _serviceStatus.postValue(Resource.error(e, ServiceStatus()))
+                _serviceStatus.value = Resource.error(e, ServiceStatus())
             }
         }
     }

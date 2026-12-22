@@ -10,10 +10,10 @@ import android.os.IBinder
 import android.util.Log
 import androidx.lifecycle.Observer
 import java.net.ConnectException
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
@@ -72,15 +72,21 @@ class AdbPairingService : Service() {
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val pairingInFlight = AtomicBoolean(false)
+    private val notificationSession = PairingNotificationSession()
+    private var pairingJob: Job? = null
     private var adbMdns: AdbMdns? = null
     private var pendingAutoCode: String? = null
-    private var lastStartId: Int = -1
 
     private val observer = Observer<Pair<String, Int>> { pair ->
         val (host, port) = pair
         Log.i(tag, "Pairing service host: $host, port: $port")
-        if (port <= 0 || pairingInFlight.get()) return@Observer
+        if (!started || notificationSession.isWorking) return@Observer
+
+        notificationSession.updateDiscovery(pair)
+        if (notificationSession.discoveredEndpoint == null) {
+            getSystemService(NotificationManager::class.java).notify(foregroundNotificationId, searchingNotification)
+            return@Observer
+        }
 
         val autoCode = pendingAutoCode
         if (autoCode != null) {
@@ -113,27 +119,38 @@ class AdbPairingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        lastStartId = startId
-        val notification = when (intent?.action) {
-            startAction -> {
-                onStart()
+        notificationSession.startCommand(startId)
+        val command = intent ?: return START_NOT_STICKY
+        val action = command.action
+        val notification = when {
+            action == stopAction -> {
+                pendingAutoCode = null
+                notificationSession.invalidateAttempt()
+                pairingJob?.cancel()
+                pairingJob = null
+                stopSearch()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelfResult(startId)
+                null
             }
-            replyAction -> {
-                val code = (RemoteInput.getResultsFromIntent(intent)?.getCharSequence(remoteInputResultKey) ?: "")
+            notificationSession.isWorking -> workingNotification
+            action == startAction -> onStart()
+            action == replyAction -> {
+                val code = (RemoteInput.getResultsFromIntent(command)?.getCharSequence(remoteInputResultKey) ?: "")
                     .toString()
                     .trim()
-                val host = intent.getStringExtra(hostKey) ?: ""
-                val port = intent.getIntExtra(portKey, -1)
+                val host = command.getStringExtra(hostKey) ?: ""
+                val port = command.getIntExtra(portKey, -1)
                 if (port != -1 && code.isNotEmpty() && host.isNotEmpty()) {
                     onInput(code, host, port)
                 } else {
                     onStart()
                 }
             }
-            autoPairAction -> {
-                val code = intent.getStringExtra(remoteInputResultKey).orEmpty().trim()
-                val host = intent.getStringExtra(hostKey).orEmpty().ifBlank { "127.0.0.1" }
-                val port = intent.getIntExtra(portKey, -1)
+            action == autoPairAction -> {
+                val code = command.getStringExtra(remoteInputResultKey).orEmpty().trim()
+                val host = command.getStringExtra(hostKey).orEmpty().ifBlank { "127.0.0.1" }
+                val port = command.getIntExtra(portKey, -1)
                 if (code.isEmpty()) {
                     onStart()
                 } else if (port in 1024..65535) {
@@ -144,13 +161,6 @@ class AdbPairingService : Service() {
                     startSearch()
                     searchingNotification
                 }
-            }
-            stopAction -> {
-                pendingAutoCode = null
-                stopSearch()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelfResult(startId)
-                null
             }
             else -> {
                 return START_NOT_STICKY
@@ -185,6 +195,7 @@ class AdbPairingService : Service() {
     private fun stopSearch() {
         if (!started) return
         started = false
+        notificationSession.clearDiscovery()
         adbMdns?.stop()
         adbMdns = null
     }
@@ -192,6 +203,7 @@ class AdbPairingService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         stopSearch()
+        notificationSession.invalidateAttempt()
         serviceScope.cancel()
     }
 
@@ -199,63 +211,58 @@ class AdbPairingService : Service() {
         pendingAutoCode = null
         getSystemService(NotificationManager::class.java).cancel(resultNotificationId)
         startSearch()
-        return searchingNotification
+        return notificationSession.discoveredEndpoint?.let { (host, port) ->
+            createInputNotification(host, port)
+        } ?: searchingNotification
     }
 
     private fun onInput(code: String, host: String, port: Int): Notification {
-        if (!pairingInFlight.compareAndSet(false, true)) {
-            return workingNotification
-        }
+        val attempt = notificationSession.beginAttempt() ?: return workingNotification
         stopSearch()
-        val requestStartId = lastStartId
 
-        serviceScope.launch {
-            try {
-                val key = try {
-                    AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "shizuku")
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    e.printStackTrace()
-                    val keyErr = AdbKeyException(e)
-                    SmartLogManager.recordPairingError("AdbPairingService.keyInit", host, port, keyErr)
-                    handleResult(false, keyErr, requestStartId)
-                    return@launch
-                }
+        pairingJob = serviceScope.launch {
+            val key = try {
+                AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "shizuku")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                e.printStackTrace()
+                val keyErr = AdbKeyException(e)
+                SmartLogManager.recordPairingError("AdbPairingService.keyInit", host, port, keyErr)
+                handleResult(false, keyErr, attempt)
+                return@launch
+            }
 
-                runCatching {
-                    AdbPairingClient(host, port, code, key).use { client ->
-                        val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
-                            if (cause != null) {
-                                client.cancel()
-                            }
-                        }
-                        try {
-                            client.start()
-                        } finally {
-                            cancelHandle.dispose()
+            runCatching {
+                AdbPairingClient(host, port, code, key).use { client ->
+                    val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
+                        if (cause != null) {
+                            client.cancel()
                         }
                     }
-                }.onFailure {
-                    if (it is CancellationException) throw it
-                    if (!coroutineContext.isActive) return@launch
-                    SmartLogManager.recordPairingError("AdbPairingService.exchange", host, port, it)
-                    handleResult(false, it, requestStartId)
-                }.onSuccess { ok ->
-                    if (!coroutineContext.isActive) return@launch
-                    if (!ok) {
-                        SmartLogManager.recordPairingError(
-                            "AdbPairingService.handshake",
-                            host,
-                            port,
-                            null,
-                            "AdbPairingClient.start() returned false"
-                        )
+                    try {
+                        client.start()
+                    } finally {
+                        cancelHandle.dispose()
                     }
-                    handleResult(ok, null, requestStartId)
                 }
-            } finally {
-                pairingInFlight.set(false)
+            }.onFailure {
+                if (it is CancellationException) throw it
+                if (!coroutineContext.isActive) return@launch
+                SmartLogManager.recordPairingError("AdbPairingService.exchange", host, port, it)
+                handleResult(false, it, attempt)
+            }.onSuccess { ok ->
+                if (!coroutineContext.isActive) return@launch
+                if (!ok) {
+                    SmartLogManager.recordPairingError(
+                        "AdbPairingService.handshake",
+                        host,
+                        port,
+                        null,
+                        "AdbPairingClient.start() returned false"
+                    )
+                }
+                handleResult(ok, null, attempt)
             }
         }
 
@@ -265,11 +272,11 @@ class AdbPairingService : Service() {
     private suspend fun handleResult(
         success: Boolean,
         exception: Throwable?,
-        requestStartId: Int
+        attempt: Any
     ) = withContext(Dispatchers.Main.immediate) {
-        if (requestStartId == lastStartId) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        }
+        val serviceStartId = notificationSession.finishAttempt(attempt) ?: return@withContext
+        pairingJob = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
 
         val title: String
         val text: String?
@@ -317,7 +324,7 @@ class AdbPairingService : Service() {
                 .setContentText(text)
                 .build()
         )
-        stopSelfResult(requestStartId)
+        stopSelfResult(serviceStartId)
     }
 
     private val stopNotificationAction by unsafeLazy {
