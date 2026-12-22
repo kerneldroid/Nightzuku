@@ -29,13 +29,7 @@ Older releases, unofficial forks, and custom builds are not supported.
 
 ## Reporting a vulnerability privately
 
-1. **GitHub Security Advisories (preferred):** Submit via [Report a vulnerability](https://github.com/kerneldroid/Nightzuku/security/advisories/new).
-2. **Encrypted email:** Encrypt with the [maintainer's OpenPGP public key](security-public-key.asc) and send to [kerneldroid@proton.me](mailto:kerneldroid@proton.me). Verify the primary fingerprint before encrypting:
-
-   `7D68 F93D 57B9 E7E1 0A64 A575 0296 1045 5ADD 29E9`
-
-   Pseudonymous sender addresses are welcome. Note that OpenPGP protects message content, not email routing metadata.
-3. **Plaintext email:** If encryption is not possible, send non-sensitive reports to [kerneldroid@proton.me](mailto:kerneldroid@proton.me) without secrets or private attachments.
+Submit reports via GitHub Private Vulnerability Reporting: [Report a vulnerability](https://github.com/kerneldroid/Nightzuku/security/advisories/new).
 
 Include:
 - Affected Nightzuku version or commit SHA
@@ -48,6 +42,6 @@ Redact personal account data, tokens, and device identifiers. Test only on devic
 ## Coordinated disclosure policy
 
 - **When acknowledged:** Please keep the vulnerability private while a fix and advisory are coordinated (standard 90-day disclosure window from acknowledgment, or earlier upon release of a fix).
-- **45-day unacknowledged / ignored rule:** If a valid vulnerability report or CVE receives **no response or acknowledgment from the maintainer within 45 calendar days** of private submission through one of the channels above, the reporter may publicly disclose the issue without further waiting.
+- **45-day unacknowledged / ignored rule:** If a valid vulnerability report or CVE receives **no response or acknowledgment from the maintainer within 45 calendar days** of private submission via GitHub Security Advisories, the reporter may publicly disclose the issue without further waiting.
 
 For ordinary bugs and feature requests, use [GitHub Issues](https://github.com/kerneldroid/Nightzuku/issues).

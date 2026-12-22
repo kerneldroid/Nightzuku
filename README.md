@@ -59,9 +59,9 @@ Licensed under the [Apache License 2.0](LICENSE). Launcher artwork may only be u
 
 ## Credits
 
+- **[RikkaApps/Shizuku](https://github.com/RikkaApps/Shizuku)** — upstream architecture and Binder protocol.
 - **[MonetSU](https://github.com/monetcarlos2026/MonetSU)** — Offline Restart idea by MonetCarlos.
-- **RikkaApps/Shizuku** — upstream architecture and Binder protocol. [Upstream project](https://github.com/RikkaApps/Shizuku)
-- **Razgame** — app list fix. [Fork](https://github.com/Razgame/Shizuku) · [Nightzuku commit](https://github.com/kerneldroid/Nightzuku/commit/6ea7e74984f860398760f5111a15083ea004c842)
-- **Porter (d4rken-org)** — ideas for signature verification, config ownership, safer permission prompts, and wireless ADB discovery. [Porter](https://github.com/d4rken-org/porter)
-- **Dimzuku and BombPerry’s Shizuku fork** — ideas for wireless ADB startup before unlock, loopback scanning, and port history. [Dimzuku](https://github.com/Dimlos-jp/Dimzuku) · [BombPerry’s fork](https://github.com/BombPerry/Shizuku)
-- **thedjchi** — feature ideas adopted in Nightzuku. [GitHub](https://github.com/thedjchi)
+- **[Razgame](https://github.com/Razgame/Shizuku)** — app list fix ([commit](https://github.com/kerneldroid/Nightzuku/commit/6ea7e74984f860398760f5111a15083ea004c842)).
+- **[Porter (d4rken-org)](https://github.com/d4rken-org/porter)** — ideas for signature verification, config ownership, safer permission prompts, and wireless ADB discovery.
+- **[Dimzuku](https://github.com/Dimlos-jp/Dimzuku) and [BombPerry’s Shizuku fork](https://github.com/BombPerry/Shizuku)** — ideas for wireless ADB startup before unlock, loopback scanning, and port history.
+- **[thedjchi](https://github.com/thedjchi)** — feature ideas adopted in Nightzuku.
