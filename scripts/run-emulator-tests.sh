@@ -181,6 +181,32 @@ wait_for_server_stopped() {
     return 1
 }
 
+wait_for_rish_ready() {
+    local timeout_s="${1:-30}"
+    local i out
+    for i in $(seq 1 "$timeout_s"); do
+        out="$(adb_shell "RISH_APPLICATION_ID='${MANAGER_PKG}' timeout 10 sh '${RISH_DIR}/rish' -c 'echo READY' </dev/null" 2>&1 || true)"
+        if echo "$out" | grep -q "READY"; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+
+wait_for_shizutest_binder() {
+    local timeout_s="${1:-30}"
+    local i
+    for i in $(seq 1 "$timeout_s"); do
+        if "$ADB" logcat -d 2>/dev/null | grep -q "send binder (NIGHTZUKU) to user app ${TEST_PKG}"; then
+            sleep 1
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+
 run_rish_check() {
     local label="$1"
     local out
@@ -199,15 +225,37 @@ run_rish_check() {
     fi
 }
 
-dismiss_stub_notice_if_present() {
-    dump_ui "home_check"
-    if coords="$(find_ui_center "${OUT_DIR}/home_check.xml" "Got it")"; then
-        read -r x y <<< "$coords"
-        log "dismissing stub notice at (${x}, ${y})"
-        adb_shell "input tap ${x} ${y}" >/dev/null
-        sleep 1
-    fi
+dismiss_startup_dialogs_if_present() {
+    local round coords x y xml_path
+    for round in 1 2 3; do
+        xml_path="${OUT_DIR}/home_check_${round}.xml"
+        dump_ui "home_check_${round}"
+        if coords="$(find_ui_center "$xml_path" "Got it")"; then
+            read -r x y <<< "$coords"
+            log "dismissing stub notice at (${x}, ${y})"
+            adb_shell "input tap ${x} ${y}" >/dev/null
+            sleep 1
+            continue
+        fi
+        if find_ui_center "$xml_path" "Debug Logs" >/dev/null 2>&1; then
+            if grep -q "SERVER_PROCESS_CRASH" "$xml_path" 2>/dev/null && [[ "$DEBUG_LOG_DIALOG_SEEN" == "0" ]]; then
+                DEBUG_LOG_DIALOG_SEEN=1
+                snapshot_screen "00_debug_logs_crash_snapshot"
+                record_pass "Manager auto-surfaced RUST_STARTER crash snapshot in Debug Logs dialog"
+            fi
+            if coords="$(find_ui_center "$xml_path" "Close")"; then
+                read -r x y <<< "$coords"
+                log "dismissing Debug Logs dialog at (${x}, ${y})"
+                adb_shell "input tap ${x} ${y}" >/dev/null
+                sleep 1
+                continue
+            fi
+        fi
+        break
+    done
 }
+
+DEBUG_LOG_DIALOG_SEEN=0
 
 # Start report header
 {
@@ -298,14 +346,21 @@ if [[ -n "$PID_INITIAL" ]]; then
     SERVER_CTX="$(adb_shell "ps -AZf | grep -E 'shizuku_server|libshizuku'" || true)"
     echo "$SERVER_CTX" > "${OUT_DIR}/ps_initial.txt"
     record_pass "shizuku_server started (PID ${PID_INITIAL})"
+    if wait_for_rish_ready 30; then
+        record_pass "shizuku_server became ready for rish IPC"
+    else
+        record_fail "shizuku_server did not become ready for rish IPC within 30s"
+    fi
 else
     record_fail "shizuku_server did not start within 45s"
 fi
 
-# Launch ShizuTest first so Binder delivery attaches, then run full diagnostics via NightTestProvider
+# Launch ShizuTest first and wait for Nightzuku binder delivery, then run full diagnostics via NightTestProvider
 log "running ShizuTest dual-wire diagnostics suite"
 timeout 30 "$ADB" shell am start -W -n "${TEST_PKG}/.MainActivity" >/dev/null 2>&1 || true
-sleep 3
+if ! wait_for_shizutest_binder 30; then
+    record_warn "Timed out waiting for Nightzuku binder delivery log for ${TEST_PKG}; proceeding anyway"
+fi
 SHIZUTEST_OUT="$(adb_shell "content call --uri content://${TEST_PKG}.nightzuku --method run_diagnostics" 2>&1 || true)"
 echo "$SHIZUTEST_OUT" > "${OUT_DIR}/shizutest_call.txt"
 if echo "$SHIZUTEST_OUT" | grep -q "ok=true" && echo "$SHIZUTEST_OUT" | grep -q "failed=0"; then
@@ -342,7 +397,11 @@ if [[ -n "$PID_AFTER_HOLD" ]]; then
     PID_RESPAWNED="$(wait_for_server_pid 25 "$PID_AFTER_HOLD" || true)"
     if [[ -n "$PID_RESPAWNED" ]]; then
         record_pass "Crash recovery: starter respawned shizuku_server (${PID_AFTER_HOLD} -> ${PID_RESPAWNED})"
-        run_rish_check "after_crash_respawn" || true
+        if wait_for_rish_ready 30; then
+            run_rish_check "after_crash_respawn" || true
+        else
+            record_fail "rish (after_crash_respawn): respawned server did not become ready within 30s"
+        fi
     else
         record_fail "Crash recovery: shizuku_server did not respawn after kill -9"
     fi
@@ -362,11 +421,11 @@ else
     record_warn "Wi-Fi state reported as '${WIFI_ON}' (continuing offline checks)"
 fi
 
-# Open Manager, dismiss stub notice if shown, enable Offline restart -> Standby · 15 minutes
+# Open Manager, dismiss stub notice / crash-snapshot dialog if shown, enable Offline restart -> Standby · 15 minutes
 log "launching Nightzuku manager UI"
 timeout 60 "$ADB" shell am start -W -n "${MANAGER_PKG}/moe.shizuku.manager.MainActivity" >/dev/null 2>&1 || true
 sleep 2
-dismiss_stub_notice_if_present
+dismiss_startup_dialogs_if_present
 snapshot_screen "01_home_before_offline"
 
 # Open Settings -> Startup -> Offline restart -> Standby · 15 minutes
@@ -388,7 +447,7 @@ adb_shell input keyevent KEYCODE_BACK >/dev/null || true
 sleep 1
 timeout 30 "$ADB" shell am start -W -n "${MANAGER_PKG}/moe.shizuku.manager.MainActivity" >/dev/null 2>&1 || true
 sleep 2
-dismiss_stub_notice_if_present
+dismiss_startup_dialogs_if_present
 snapshot_screen "03_home_offline_ready"
 
 # Verify Offline restart (with Wi-Fi disabled)
@@ -399,7 +458,11 @@ if tap_ui_text "Offline restart" 6 "tap_offline_restart"; then
     snapshot_screen "04_home_after_offline_restart"
     if [[ -n "$PID_AFTER_OFFLINE" ]]; then
         record_pass "Offline restart succeeded without Wi-Fi (PID ${PID_BEFORE_OFFLINE} -> ${PID_AFTER_OFFLINE})"
-        run_rish_check "after_offline_restart" || true
+        if wait_for_rish_ready 30; then
+            run_rish_check "after_offline_restart" || true
+        else
+            record_fail "rish (after_offline_restart): server did not become ready within 30s"
+        fi
     else
         record_fail "Offline restart did not bring up a new shizuku_server PID (was ${PID_BEFORE_OFFLINE:-none})"
     fi
@@ -423,7 +486,11 @@ if tap_ui_text "Enter standby" 6 "tap_enter_standby"; then
                 snapshot_screen "06_home_after_resume"
                 if [[ -n "$PID_RESUMED" ]]; then
                     record_pass "Resume offline succeeded without Wi-Fi (PID ${PID_BEFORE_STANDBY} -> ${PID_RESUMED})"
-                    run_rish_check "after_resume" || true
+                    if wait_for_rish_ready 30; then
+                        run_rish_check "after_resume" || true
+                    else
+                        record_fail "rish (after_resume): server did not become ready within 30s"
+                    fi
                 else
                     record_fail "Resume offline did not bring up a new shizuku_server PID"
                 fi
@@ -440,18 +507,23 @@ else
     record_fail "Enter standby button not found on Home screen"
 fi
 
-# Verify deliberate Stop stays stopped beyond NightDog 8s grace
+# Verify deliberate Stop (with confirmation dialog) stays stopped beyond NightDog 8s grace
 if tap_ui_text "Stop Nightzuku" 6 "tap_stop"; then
-    if wait_for_server_stopped 20; then
-        sleep 10
-        snapshot_screen "07_home_after_stop"
-        if [[ -z "$(adb_shell pidof shizuku_server 2>/dev/null || true)" ]]; then
-            record_pass "Stop Nightzuku stayed stopped for 10s (NightDog did not revive)"
+    if tap_ui_text "OK" 4 "tap_stop_confirm"; then
+        if wait_for_server_stopped 20; then
+            sleep 10
+            snapshot_screen "07_home_after_stop"
+            if [[ -z "$(adb_shell pidof shizuku_server 2>/dev/null || true)" ]]; then
+                record_pass "Stop Nightzuku stayed stopped for 10s (NightDog did not revive)"
+            else
+                record_fail "shizuku_server unexpectedly revived after Stop Nightzuku"
+            fi
         else
-            record_fail "shizuku_server unexpectedly revived after Stop Nightzuku"
+            record_fail "shizuku_server did not stop after confirming Stop Nightzuku"
         fi
     else
-        record_fail "shizuku_server did not stop after tapping Stop Nightzuku"
+        snapshot_screen "07_stop_dialog_missing_ok"
+        record_fail "Stop Nightzuku confirmation dialog OK button not found"
     fi
 else
     record_warn "Stop Nightzuku button not tapped (may already be stopped)"
@@ -466,12 +538,13 @@ adb_shell "cat ${SMART_LOG_PATH}" > "${OUT_DIR}/nightzuku_smart.log" 2>/dev/null
 adb_shell "ps -AZf | grep -E 'shizuku|nightzuku|rish'" > "${OUT_DIR}/ps_final.txt" 2>/dev/null || true
 
 grep -E "avc:.*denied" "${OUT_DIR}/logcat.txt" > "${OUT_DIR}/avc_all.txt" || true
-grep -iE "shizuku|nightzuku|rish" "${OUT_DIR}/avc_all.txt" > "${OUT_DIR}/avc_nightzuku.txt" || true
+grep -iE "shizuku|nightzuku|shizutest|rish" "${OUT_DIR}/avc_all.txt" > "${OUT_DIR}/avc_nightzuku.txt" || true
 if [[ -s "${OUT_DIR}/avc_nightzuku.txt" ]]; then
     AVC_COUNT="$(wc -l < "${OUT_DIR}/avc_nightzuku.txt" | tr -d ' ')"
-    record_fail "Found ${AVC_COUNT} SELinux avc: denied entries related to Nightzuku/Shizuku/rish (see avc_nightzuku.txt)"
+    record_fail "Found ${AVC_COUNT} SELinux avc: denied entries related to Nightzuku/Shizuku/ShizuTest/rish (see avc_nightzuku.txt)"
 else
-    record_pass "No SELinux avc: denied entries for Nightzuku/Shizuku/rish"
+    AVC_ALL_COUNT="$(wc -l < "${OUT_DIR}/avc_all.txt" | tr -d ' ')"
+    record_pass "No SELinux avc: denied entries for Nightzuku/Shizuku/ShizuTest/rish (${AVC_ALL_COUNT} unrelated system lines in avc_all.txt)"
 fi
 
 grep -E "FATAL EXCEPTION|AndroidRuntime:.*E " "${OUT_DIR}/logcat.txt" \
