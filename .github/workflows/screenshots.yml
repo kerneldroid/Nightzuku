@@ -179,15 +179,25 @@ jobs:
       - name: Update screenshot directories
         run: |
           set -euo pipefail
-          for screen in phone wearos tv; do
-            mkdir -p "screenshots/${screen}"
-            files=(main.png settings.png)
-            if [[ "$screen" != tv ]]; then files+=(apps.png); fi
-            if [[ "$screen" == wearos ]]; then files+=(dialog.png); fi
-            for file in "${files[@]}"; do
-              cp "artifacts/screenshots-${screen}/${file}" "screenshots/${screen}/"
-            done
-          done
+          python3 -m pip install --quiet pillow
+          python3 - <<'PY'
+          import os
+          from PIL import Image
+
+          screens = {
+              "phone": ["main", "apps", "settings"],
+              "wearos": ["main", "apps", "settings", "dialog"],
+              "tv": ["main", "settings"],
+          }
+          for screen, names in screens.items():
+              out_dir = os.path.join("screenshots", screen)
+              os.makedirs(out_dir, exist_ok=True)
+              for name in names:
+                  src = os.path.join("artifacts", f"screenshots-{screen}", f"{name}.png")
+                  dst = os.path.join(out_dir, f"{name}.webp")
+                  with Image.open(src) as img:
+                      img.save(dst, "WEBP", quality=85, method=6)
+          PY
           git status --short screenshots
       - name: Commit and push
         run: |

@@ -31,7 +31,7 @@ ADB Modules and LPE Connectors have been removed from the current development br
 
 | Phone | Wear OS | Android TV |
 | :---: | :---: | :---: |
-| <img src="screenshots/phone/main.png" width="175" alt="Nightzuku home on a phone"> | <img src="screenshots/wearos/main.png" width="135" alt="Nightzuku home on Wear OS"> | <img src="screenshots/tv/main.png" width="310" alt="Nightzuku home on Android TV"> |
+| <img src="screenshots/phone/main.webp" width="175" alt="Nightzuku home on a phone"> | <img src="screenshots/wearos/main.webp" width="135" alt="Nightzuku home on Wear OS"> | <img src="screenshots/tv/main.webp" width="310" alt="Nightzuku home on Android TV"> |
 
 [Browse all screenshots](screenshots). Captures may lag behind the current build.
 
