@@ -59,8 +59,9 @@ class ScreenshotTest(unittest.TestCase):
 
     def test_watch_scrolls_to_theme_and_requires_dialog(self):
         gestures = self.replay("wearos", [
-            window(RUNNING), window("Application management"), window("ShizuTest"),
-            window("Settings"), window("Service & ADB"), window("Language"), window("Dark theme"),
+            window(RUNNING), window("Apps"), window("ShizuTest"),
+            window("Settings"), window("Startup"), window("Appearance and language"),
+            window("Language"), window("Dark theme"),
             window("Always on", "Always off")
         ], {"main.png", "apps.png", "settings.png", "dialog.png"})
         self.assertIn(("swipe", 180, 270, 180, 120, 500), gestures)

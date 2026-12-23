@@ -115,16 +115,17 @@ def capture(screen, output):
     if screen == "tv":
         tv_settings()
     else:
-        apps = "application management" if watch else authorized
+        apps = "apps" if watch else authorized
         gesture("tap", *wait_for(apps, scroll=watch)[0])
         wait_for("shizutest", scroll=watch)
         shot(output / "apps.png")
         gesture("keyevent", "KEYCODE_BACK")
         gesture("tap", *wait_for("settings", scroll=watch)[0])
 
-    wait_for("service & adb" if watch else "startup")
+    wait_for("startup")
     shot(output / "settings.png")
     if watch:
+        gesture("tap", *wait_for("appearance and language", scroll=True)[0])
         gesture("tap", *wait_for("dark theme", scroll=True)[0])
         wait_for("always off", "always on")
         shot(output / "dialog.png")
