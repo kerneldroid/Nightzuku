@@ -93,4 +93,10 @@ fi
 
 # Enter through the launcher; the capture screens are private.
 timeout 60 "$ADB" shell am start -W -n "$MANAGER_PKG/moe.shizuku.manager.MainActivity"
-ADB="$ADB" python3 .github/scripts/screenshots.py "$SCREEN" "$OUT_DIR"
+if ! ADB="$ADB" python3 .github/scripts/screenshots.py "$SCREEN" "$OUT_DIR"; then
+    mkdir -p "$OUT_DIR"
+    "$ADB" exec-out screencap -p > "${OUT_DIR}/failure_screen.png" 2>/dev/null || true
+    "$ADB" shell "uiautomator dump /data/local/tmp/nightzuku-fail.xml >/dev/null 2>&1 && cat /data/local/tmp/nightzuku-fail.xml" > "${OUT_DIR}/failure_ui.xml" 2>/dev/null || true
+    "$ADB" logcat -d -v threadtime > "${OUT_DIR}/failure_logcat.txt" 2>/dev/null || true
+    exit 1
+fi

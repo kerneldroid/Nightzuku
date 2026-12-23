@@ -59,7 +59,7 @@ class ScreenshotTest(unittest.TestCase):
 
     def test_watch_scrolls_to_theme_and_requires_dialog(self):
         gestures = self.replay("wearos", [
-            window(RUNNING), window("Apps"), window("ShizuTest"),
+            window("Running"), window("Apps"), window("ShizuTest"),
             window("Settings"), window("Startup"), window("Appearance and language"),
             window("Language"), window("Dark theme"),
             window("Always on", "Always off")
@@ -76,7 +76,7 @@ class ScreenshotTest(unittest.TestCase):
 
     def test_wrong_app_or_missing_row_fails_closed(self):
         with patch.object(ui, "adb", return_value=window("ShizuTest", package="other.app")), \
-                patch("time.monotonic", side_effect=[0, 1, 50]), patch("time.sleep"):
+                patch("time.monotonic", side_effect=[0, 1, 80]), patch("time.sleep"):
             with self.assertRaisesRegex(RuntimeError, "shizutest"):
                 ui.wait_for("shizutest")
 

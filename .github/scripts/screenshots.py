@@ -48,12 +48,17 @@ def gesture(*args):
 
 
 def wait_for(*required, scroll=False, dismiss=False):
-    deadline = time.monotonic() + 45
+    deadline = time.monotonic() + 75
     swipes = 0
+    last_labels = []
+    last_error = None
     while time.monotonic() < deadline:
         try:
             labels, focus = read_ui()
-        except (ET.ParseError, subprocess.SubprocessError):
+            last_labels = sorted(labels.keys())
+            last_error = None
+        except (ET.ParseError, subprocess.SubprocessError) as exc:
+            last_error = str(exc)
             time.sleep(1)
             continue
         if dismiss and (button := labels.get("got it") or labels.get("close")):
@@ -71,7 +76,10 @@ def wait_for(*required, scroll=False, dismiss=False):
             swipes += 1
         else:
             time.sleep(1)
-    raise RuntimeError(f"Nightzuku did not show: {', '.join(required)}")
+    detail = f"last_labels={last_labels[:25]}"
+    if last_error:
+        detail += f", last_error={last_error}"
+    raise RuntimeError(f"Nightzuku did not show: {', '.join(required)} ({detail})")
 
 
 def tv_settings():
@@ -104,7 +112,7 @@ def shot(path):
 def capture(screen, output):
     output.mkdir(exist_ok=True, parents=True)
     watch = screen == "wearos"
-    running = "nightzuku is running"
+    running = "running" if watch else "nightzuku is running"
     authorized = "authorized 1 application"
     if watch:
         wait_for(running, dismiss=True)

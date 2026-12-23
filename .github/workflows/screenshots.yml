@@ -149,6 +149,14 @@ jobs:
           path: artifacts/screenshots/${{ matrix.screen }}/
           if-no-files-found: error
           overwrite: true
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: screenshots-debug-${{ matrix.screen }}
+          path: artifacts/screenshots/${{ matrix.screen }}/
+          if-no-files-found: warn
+          overwrite: true
 
   publish:
     name: Update README screenshots
