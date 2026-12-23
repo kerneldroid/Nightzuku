@@ -88,6 +88,7 @@ internal fun PlatformConfirmDialog(
     title: String,
     message: String,
     confirmLabel: String,
+    dismissLabel: String = stringResource(android.R.string.cancel),
     confirmEnabled: Boolean = true,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
@@ -130,7 +131,7 @@ internal fun PlatformConfirmDialog(
                         onClick = onDismiss,
                         modifier = Modifier.focusRequester(cancelFocusRequester)
                     ) {
-                        TvText(stringResource(android.R.string.cancel))
+                        TvText(dismissLabel)
                     }
                 }
             )
@@ -151,7 +152,7 @@ internal fun PlatformConfirmDialog(
                 },
                 dismissButton = {
                     TextButton(onClick = onDismiss) {
-                        Text(stringResource(android.R.string.cancel))
+                        Text(dismissLabel)
                     }
                 },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

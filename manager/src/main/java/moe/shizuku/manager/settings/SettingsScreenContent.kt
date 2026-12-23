@@ -658,24 +658,17 @@ internal fun SettingsDialogsHost(
     onOpenTranslationUrl: () -> Unit = {}
 ) {
     if (state.showTranslationDialog) {
-        AlertDialog(
-            onDismissRequest = { state.showTranslationDialog = false },
-            title = { Text(stringResource(R.string.settings_translation)) },
-            text = { Text(stringResource(R.string.settings_translation_dialog_message)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        state.showTranslationDialog = false
-                        onOpenTranslationUrl()
-                    }
-                ) {
-                    Text(stringResource(R.string.settings_translation_open_prs))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { state.showTranslationDialog = false }) {
-                    Text(stringResource(android.R.string.ok))
-                }
+        PlatformConfirmDialog(
+            isWatch = isWatch,
+            isTv = isTv,
+            title = stringResource(R.string.settings_translation),
+            message = stringResource(R.string.settings_translation_dialog_message),
+            confirmLabel = stringResource(R.string.settings_translation_open_prs),
+            dismissLabel = stringResource(android.R.string.ok),
+            onDismiss = { state.showTranslationDialog = false },
+            onConfirm = {
+                state.showTranslationDialog = false
+                onOpenTranslationUrl()
             }
         )
     }
