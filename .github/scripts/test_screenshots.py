@@ -68,11 +68,14 @@ class ScreenshotTest(unittest.TestCase):
 
     def test_tv_uses_dpad_and_uppercase_header(self):
         gestures = self.replay("tv", [
-            window(RUNNING, GRANTED), window("Settings", focus="[200,0][400,150]"),
+            window("Got it"), window(RUNNING, GRANTED), window("Settings", focus="[200,0][400,150]"),
             window("Settings", focus="[0,0][120,35]"), window("Settings", focus="[0,40][120,80]"),
             window("STARTUP")
         ], {"main.png", "settings.png"})
-        self.assertEqual(gestures, [("keyevent", "KEYCODE_DPAD_" + key) for key in ("LEFT", "DOWN", "CENTER")])
+        self.assertEqual(
+            gestures,
+            [("keyevent", "KEYCODE_DPAD_" + key) for key in ("CENTER", "LEFT", "DOWN", "CENTER")]
+        )
 
     def test_wrong_app_or_missing_row_fails_closed(self):
         with patch.object(ui, "adb", return_value=window("ShizuTest", package="other.app")), \

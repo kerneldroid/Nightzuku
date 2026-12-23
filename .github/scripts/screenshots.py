@@ -47,9 +47,10 @@ def gesture(*args):
     time.sleep(0.4)
 
 
-def wait_for(*required, scroll=False, dismiss=False):
+def wait_for(*required, scroll=False, dismiss=False, tv=False, relaunch=False):
     deadline = time.monotonic() + 75
     swipes = 0
+    empty_polls = 0
     last_labels = []
     last_error = None
     while time.monotonic() < deadline:
@@ -62,10 +63,21 @@ def wait_for(*required, scroll=False, dismiss=False):
             time.sleep(1)
             continue
         if dismiss and (button := labels.get("got it") or labels.get("close")):
-            gesture("tap", *button)
+            if tv:
+                gesture("keyevent", "KEYCODE_DPAD_CENTER")
+            else:
+                gesture("tap", *button)
             continue
         if all(label in labels for label in required):
             return labels[required[0]], focus
+        if not labels:
+            empty_polls += 1
+            if relaunch and empty_polls in (2, 5):
+                adb("shell", "am", "start", "-n", f"{PACKAGE}/moe.shizuku.manager.MainActivity")
+                time.sleep(1)
+                continue
+        else:
+            empty_polls = 0
         if scroll and labels and swipes < 10:
             # The round display clips rows at the rim. Move less than half a page.
             sizes = re.findall(rb"(\d+)x(\d+)", adb("shell", "wm", "size"))
@@ -85,7 +97,7 @@ def wait_for(*required, scroll=False, dismiss=False):
 def tv_settings():
     # TV surfaces activate on D-pad center, not necessarily on a pointer tap.
     for _ in range(8):
-        (x, y), focus = wait_for("settings")
+        (x, y), focus = wait_for("settings", tv=True)
         if not focus or x < focus[0]:
             key = "LEFT"
         elif x > focus[2]:
@@ -112,30 +124,31 @@ def shot(path):
 def capture(screen, output):
     output.mkdir(exist_ok=True, parents=True)
     watch = screen == "wearos"
+    tv = screen == "tv"
     running = "running" if watch else "nightzuku is running"
     authorized = "authorized 1 application"
     if watch:
-        wait_for(running, dismiss=True)
+        wait_for(running, scroll=True, dismiss=True, relaunch=True)
     else:
-        wait_for(running, authorized, dismiss=True)
+        wait_for(running, authorized, dismiss=True, tv=tv)
     shot(output / "main.png")
 
-    if screen == "tv":
+    if tv:
         tv_settings()
     else:
         apps = "apps" if watch else authorized
-        gesture("tap", *wait_for(apps, scroll=watch)[0])
-        wait_for("shizutest", scroll=watch)
+        gesture("tap", *wait_for(apps, scroll=watch, relaunch=watch)[0])
+        wait_for("shizutest", scroll=watch, relaunch=watch)
         shot(output / "apps.png")
         gesture("keyevent", "KEYCODE_BACK")
-        gesture("tap", *wait_for("settings", scroll=watch)[0])
+        gesture("tap", *wait_for("settings", scroll=watch, relaunch=watch)[0])
 
-    wait_for("startup")
+    wait_for("startup", relaunch=watch)
     shot(output / "settings.png")
     if watch:
-        gesture("tap", *wait_for("appearance and language", scroll=True)[0])
-        gesture("tap", *wait_for("dark theme", scroll=True)[0])
-        wait_for("always off", "always on")
+        gesture("tap", *wait_for("appearance and language", scroll=True, relaunch=True)[0])
+        gesture("tap", *wait_for("dark theme", scroll=True, relaunch=True)[0])
+        wait_for("always off", "always on", relaunch=True)
         shot(output / "dialog.png")
 
 

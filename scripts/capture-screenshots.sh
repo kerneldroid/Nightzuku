@@ -44,7 +44,11 @@ adb_shell settings put global window_animation_scale 0 || true
 adb_shell settings put global transition_animation_scale 0 || true
 adb_shell settings put global animator_duration_scale 0 || true
 adb_shell settings put system screen_off_timeout 2147483647 || true
-adb_shell svc power stayon true || true
+if [[ "$SCREEN" == "wearos" ]]; then
+    adb_shell settings put global stay_on_while_plugged_in 0 || true
+else
+    adb_shell svc power stayon true || true
+fi
 adb_shell input keyevent KEYCODE_WAKEUP || true
 adb_shell wm dismiss-keyguard || true
 
