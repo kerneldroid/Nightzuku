@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +20,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
+import moe.shizuku.manager.ShizukuSettings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItemDefaults
@@ -50,8 +53,6 @@ import androidx.tv.material3.Surface as TvSurface
 import androidx.tv.material3.ClickableSurfaceDefaults as TvClickableSurfaceDefaults
 import androidx.wear.compose.material3.AlertDialog as WearAlertDialog
 import androidx.wear.compose.material3.AlertDialogDefaults as WearAlertDialogDefaults
-import androidx.wear.compose.material3.Button as WearButton
-import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.EdgeButton as WearEdgeButton
 import androidx.wear.compose.material3.EdgeButtonSize
@@ -169,7 +170,8 @@ internal fun WearChoiceDialog(
     onSelect: (Int) -> Unit
 ) {
     androidx.activity.compose.BackHandler(onBack = onDismiss)
-    moe.shizuku.manager.ui.compose.WearShizukuTheme {
+    androidx.wear.compose.material3.SwipeToDismissBox(onDismissed = onDismiss) { background ->
+        if (background) return@SwipeToDismissBox
         val transformationSpec = rememberTransformationSpec()
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
@@ -210,7 +212,8 @@ internal fun WearChoiceDialog(
                         item {
                             WearRadioButton(
                                 selected = isSelected,
-                                onSelect = { onSelect(index) },
+                                enabled = choices[index].enabled,
+                                onSelect = { if (choices[index].enabled) onSelect(index) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .transformedHeight(this, transformationSpec),
@@ -406,59 +409,61 @@ internal fun TvChoiceRow(
 }
 
 @Composable
-internal fun TvSwitchSettingsRow(
-    icon: Int,
-    title: String,
-    summary: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val shape = TvMaterialTheme.shapes.medium
-    val alpha = if (isSystemInDarkTheme()) 0.35f else 0.14f
-    TvSurface(
-        onClick = { onCheckedChange(!checked) },
-        modifier = modifier.fillMaxWidth(),
-        shape = TvClickableSurfaceDefaults.shape(shape = shape),
-        scale = tvFocusScale(focusedScale = 1.02f),
-        border = tvFocusBorder(shape = shape),
-        colors = TvClickableSurfaceDefaults.colors(
-            containerColor = if (checked) {
-                TvMaterialTheme.colorScheme.primaryContainer.copy(alpha = alpha)
-            } else {
-                Color.Transparent
-            },
-            contentColor = TvMaterialTheme.colorScheme.onSurface,
-            focusedContainerColor = if (checked) {
-                TvMaterialTheme.colorScheme.primaryContainer
-            } else {
-                TvMaterialTheme.colorScheme.surfaceVariant
-            },
-            focusedContentColor = if (checked) {
-                TvMaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                TvMaterialTheme.colorScheme.onSurface
-            }
+internal fun DevicePortDialog(state: SettingsUiState, watch: Boolean) {
+    var input by remember(state.adbTcpPort) { mutableStateOf(state.adbTcpPort.toString()) }
+    val port = input.toIntOrNull()?.takeIf {
+        it in ShizukuSettings.MIN_ADB_TCP_PORT..ShizukuSettings.MAX_ADB_TCP_PORT
+    }
+    val dismiss = { state.showAdbTcpPortDialog = false }
+    val save = {
+        if (port != null) {
+            ShizukuSettings.setAdbTcpPort(port)
+            state.adbTcpPort = ShizukuSettings.getAdbTcpPort()
+            dismiss()
+        }
+    }
+    val title = stringResource(R.string.settings_adb_tcp_port_title)
+    val hint = stringResource(R.string.settings_adb_tcp_port_hint)
+    val focus = remember { FocusRequester() }
+    val field: @Composable () -> Unit = {
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it.filter { c -> c in '0'..'9' }.take(5) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            modifier = Modifier.focusRequester(focus),
+            isError = port == null,
+            supportingText = { Text(hint) }
         )
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            ShizukuIcon(icon = icon, modifier = Modifier.size(24.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                TvText(text = title, style = TvMaterialTheme.typography.titleMedium)
-                TvText(
-                    text = summary,
-                    style = TvMaterialTheme.typography.bodySmall,
-                    color = TvMaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            moe.shizuku.manager.ui.compose.ExpressiveSwitch(
-                checked = checked,
-                onCheckedChange = null,
-                modifier = Modifier.focusProperties { canFocus = false }
+    }
+    if (watch) {
+        WearShizukuTheme {
+            WearAlertDialog(
+                visible = true,
+                onDismissRequest = dismiss,
+                title = { WearText(title) },
+                text = { MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme()) { field() } },
+                confirmButton = {
+                    androidx.wear.compose.material3.IconButton(onClick = save, enabled = port != null) {
+                        androidx.wear.compose.material3.Icon(Icons.Rounded.Check, stringResource(android.R.string.ok))
+                    }
+                },
+                dismissButton = { WearAlertDialogDefaults.DismissButton(onClick = dismiss) }
+            )
+        }
+    } else {
+        TvShizukuTheme(wrapSurface = false) {
+            TvDialog(
+                onDismissRequest = dismiss,
+                initialFocusRequester = focus,
+                title = { TvText(title) },
+                text = field,
+                confirmButton = {
+                    TvActionButton(onClick = save, enabled = port != null) { TvText(stringResource(android.R.string.ok)) }
+                },
+                dismissButton = {
+                    TvSecondaryButton(onClick = dismiss) { TvText(stringResource(android.R.string.cancel)) }
+                }
             )
         }
     }

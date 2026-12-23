@@ -176,3 +176,24 @@ fun WearScreenTitle(
         }
     }
 }
+
+/** Keep the root gesture free for the activity. Both rotary back and swipe pop one level. */
+@Composable
+internal fun WearDetail(
+    visible: Boolean,
+    onBack: () -> Unit,
+    enabled: Boolean = true,
+    content: @Composable (detail: Boolean) -> Unit
+) {
+    if (!visible) {
+        content(false)
+        return
+    }
+    androidx.activity.compose.BackHandler(enabled = enabled, onBack = onBack)
+    androidx.wear.compose.material3.SwipeToDismissBox(
+        onDismissed = onBack,
+        userSwipeEnabled = enabled
+    ) { background ->
+        content(!background)
+    }
+}

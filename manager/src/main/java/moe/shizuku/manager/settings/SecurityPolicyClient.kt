@@ -142,3 +142,12 @@ object SecurityPolicyClient {
         }
     }
 }
+
+internal fun SecurityPolicyState.withUserAccess(user: DeviceUserEntry, enabled: Boolean): SecurityPolicyState {
+    if (user.isPrimary || user.isIsolated && blockIsolatedProfiles) return this
+    return copy(
+        allowedUserIds = if (enabled) allowedUserIds + user.userId else allowedUserIds - user.userId,
+        allowWorkProfile = allowWorkProfile && (enabled || !user.isWorkProfile),
+        allowSecondaryUsers = allowSecondaryUsers && (enabled || user.isWorkProfile || user.isIsolated)
+    )
+}

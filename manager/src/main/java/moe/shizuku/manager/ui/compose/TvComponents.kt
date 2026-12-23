@@ -9,6 +9,8 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +47,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button as TvButton
 import androidx.tv.material3.ButtonDefaults as TvButtonDefaults
@@ -115,10 +123,9 @@ fun TvSectionHeader(
     modifier: Modifier = Modifier
 ) {
     TvText(
-        text = text.uppercase(),
+        text = text,
         style = TvMaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 1.1.sp,
         color = TvMaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.padding(top = 4.dp, bottom = 2.dp)
     )
@@ -177,7 +184,7 @@ fun TvMenuButton(
             .heightIn(min = 46.dp)
             .alpha(if (enabled) 1f else 0.45f),
         shape = ClickableSurfaceDefaults.shape(shape = shape),
-        scale = tvFocusScale(focusedScale = 1.03f),
+        scale = tvFocusScale(focusedScale = 1f),
         glow = ClickableSurfaceDefaults.glow(
             glow = Glow.None,
             focusedGlow = Glow.None,
@@ -217,12 +224,12 @@ fun TvMenuButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ShizukuIcon(icon = icon, modifier = Modifier.size(20.dp))
+            ShizukuIcon(icon = icon, modifier = Modifier.size(20.dp), tint = androidx.tv.material3.LocalContentColor.current)
             TvText(
                 text = stringResource(label),
                 style = TvMaterialTheme.typography.titleSmall,
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -261,6 +268,8 @@ fun TvTwoPaneLayout(
     val sidebarBg = TvMaterialTheme.colorScheme.surfaceVariant.copy(
         alpha = if (isSystemInDarkTheme()) 0.16f else 0.08f
     )
+    val windowWidth = LocalWindowInfo.current.containerSize.width
+    val railWidth = with(LocalDensity.current) { (windowWidth * 0.29f).toDp().coerceIn(214.dp, 320.dp) }
     val dividerColor = TvMaterialTheme.colorScheme.borderVariant.copy(alpha = 0.22f)
 
     Row(
@@ -270,16 +279,16 @@ fun TvTwoPaneLayout(
     ) {
         Column(
             modifier = Modifier
-                .width(264.dp)
+                .width(railWidth)
                 .fillMaxHeight()
                 .background(sidebarBg)
-                .focusGroup()
                 .focusRestorer()
-                .padding(start = 32.dp, top = 28.dp, end = 20.dp, bottom = 28.dp)
+                .focusGroup()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 28.dp, top = 26.dp, end = 16.dp, bottom = 28.dp)
                 .then(sidebarModifier),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Aligned navigation rail header using real app/section icon or clean text
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -340,8 +349,8 @@ fun TvTwoPaneLayout(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .focusGroup()
                 .focusRestorer()
+                .focusGroup()
                 .then(contentModifier),
             content = mainContent
         )
@@ -427,7 +436,7 @@ fun TvActionCard(
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f),
         shape = ClickableSurfaceDefaults.shape(shape = shape),
-        scale = tvFocusScale(focusedScale = 1.02f),
+        scale = tvFocusScale(focusedScale = 1.01f),
         glow = ClickableSurfaceDefaults.glow(
             glow = Glow.None,
             focusedGlow = Glow.None,
@@ -457,7 +466,10 @@ fun TvToggleCard(
 ) {
     TvActionCard(
         onClick = { onCheckedChange(!checked) },
-        modifier = modifier,
+        modifier = modifier.semantics {
+            role = Role.Switch
+            toggleableState = ToggleableState(checked)
+        },
         enabled = enabled,
         selected = checked,
         shape = shape
@@ -465,7 +477,7 @@ fun TvToggleCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .padding(horizontal = 18.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -502,7 +514,7 @@ fun TvToggleCard(
                     text = title,
                     style = TvMaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!summary.isNullOrBlank()) {
@@ -510,8 +522,6 @@ fun TvToggleCard(
                         text = summary,
                         style = TvMaterialTheme.typography.bodySmall,
                         color = TvMaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -565,7 +575,7 @@ fun TvSettingsClickRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .padding(horizontal = 18.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -592,7 +602,7 @@ fun TvSettingsClickRow(
                     text = title,
                     style = TvMaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!summary.isNullOrBlank()) {
@@ -600,8 +610,6 @@ fun TvSettingsClickRow(
                         text = summary,
                         style = TvMaterialTheme.typography.bodySmall,
                         color = TvMaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

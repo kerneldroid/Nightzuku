@@ -99,19 +99,9 @@ internal sealed interface PhoneSettingsRoute {
     }
 }
 
-internal enum class SecondarySubscreen(val depth: Int) {
-    ROOT(0),
-    LAB_FEATURES(1)
-}
-
 // Save by name instead of letting rememberSaveable store the enum as Serializable:
 // Java deserialization of an enum reflectively calls values(), which R8 may strip
 // in release builds, crashing state restoration after process death.
-internal val SecondarySubscreenSaver = androidx.compose.runtime.saveable.Saver<SecondarySubscreen, String>(
-    save = { it.name },
-    restore = { name -> SecondarySubscreen.entries.firstOrNull { it.name == name } ?: SecondarySubscreen.ROOT }
-)
-
 internal val PhoneSettingsRouteSaver = androidx.compose.runtime.saveable.Saver<PhoneSettingsRoute, String>(
     save = { route ->
         when (route) {

@@ -137,8 +137,8 @@
     <string name="settings_translation_contributors">Автори перекладу</string>
     <string name="settings_translation">Взяти участь у перекладі</string>
     <string name="settings_translation_summary">Допоможіть нам перекласти %s вашою мовою</string>
-    <string name="settings_start_on_boot">Запуск при завантаженні (root)</string>
-    <string name="settings_start_on_boot_summary">На пристроях з root-доступом Nightzuku може запускатися автоматично під час завантаження</string>
+    <string name="settings_start_on_boot">Запуск при завантаженні</string>
+    <string name="settings_start_on_boot_summary">Запускати Nightzuku вибраним способом після перезавантаження</string>
     <string name="settings_use_system_color">Використовувати системний колір теми</string>
     <string name="settings_category_startup_summary">Автоматичний запуск Nightzuku</string>
     <string name="settings_category_appearance_summary">Тема, темний режим і кольори</string>
@@ -201,7 +201,6 @@
     <!-- Lab Features -->
     <string name="lab_features_title">Експериментальні функції</string>
     <string name="lab_features_summary">Експериментальні можливості</string>
-    <string name="nightdog_section_title">Сторожовий таймер сервера NightDog</string>
     <string name="nightdog_title">Сторожовий таймер NightDog</string>
     <string name="nightdog_summary">Моніторинг здоров\'я сервера та автовідновлення при зависаннях</string>
     <string name="nightdog_description">NightDog відстежує чутливість головного потоку сервера через періодичні сигнали (heartbeat) та стан критичних системних служб (package, activity, user, appops) через Binder linkToDeath. У разі зависання сервера або втрати служб NightDog перезапускає процес через завантажувач.</string>
@@ -465,4 +464,8 @@
     <string name="offline_resume">Відновити без Wi-Fi</string>
     <string name="offline_end">Завершити сеанс</string>
     <string name="offline_until">Доступно до %1$s</string>
+
+    <!-- TV and Wear OS -->
+    <string name="device_automation_enabled">Увімкнути автоматизацію</string>
+    <string name="device_display_language">Оформлення й мова</string>
 </resources>

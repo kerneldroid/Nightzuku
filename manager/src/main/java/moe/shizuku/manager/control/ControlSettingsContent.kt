@@ -15,12 +15,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -71,10 +69,7 @@ fun ControlSettingsContent() {
     val clients = snapshot.clients
     val auditLog = snapshot.auditLog
 
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var showProtocolDialog by remember { mutableStateOf(false) }
-    var issuedSecretDialog by remember { mutableStateOf<IssuedClient?>(null) }
-    var managingClient by remember { mutableStateOf<ControlClient?>(null) }
+    val dialogs = remember { ControlDialogs() }
 
     val activeCount = clients.count { it.enabled }
     val masterSummary = if (config.enabled) {
@@ -113,7 +108,7 @@ fun ControlSettingsContent() {
                     ),
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    onClick = { showCreateDialog = true }
+                    onClick = { dialogs.showCreateDialog = true }
                 )
                 ControlQuickAction(
                     modifier = Modifier.weight(1f),
@@ -146,7 +141,7 @@ fun ControlSettingsContent() {
                     ),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    onClick = { showProtocolDialog = true }
+                    onClick = { dialogs.showProtocolDialog = true }
                 )
             }
 
@@ -212,7 +207,7 @@ fun ControlSettingsContent() {
                             icon = if (client.enabled) R.drawable.ic_shield_24 else R.drawable.ic_warning_24,
                             title = "${client.label} (${client.keyId})",
                             summary = summary,
-                            onClick = { managingClient = client }
+                            onClick = { dialogs.managingClient = client }
                         )
                     }
                 }
@@ -248,6 +243,25 @@ fun ControlSettingsContent() {
         }
     }
 
+    dialogs.Host(snapshot)
+}
+
+// Shared between phone and TV. Issued secrets live only in the current composition.
+internal class ControlDialogs {
+    var showCreateDialog by mutableStateOf(false)
+    var showProtocolDialog by mutableStateOf(false)
+    var issuedSecretDialog by mutableStateOf<IssuedClient?>(null)
+    var managingClient by mutableStateOf<ControlClient?>(null)
+
+    val isOpen: Boolean
+        get() = showCreateDialog || showProtocolDialog || issuedSecretDialog != null || managingClient != null
+}
+
+@Composable
+internal fun ControlDialogs.Host(snapshot: ControlSnapshot) {
+    val context = LocalContext.current
+    val config = snapshot.config
+    val clients = snapshot.clients
     if (showCreateDialog) {
         CreateControlKeyDialog(
             globalRequireHmac = config.requireHmacForIntents,
@@ -685,7 +699,7 @@ private fun copyText(context: Context, label: String, text: String) {
     Toast.makeText(context, R.string.control_copied_toast, Toast.LENGTH_SHORT).show()
 }
 
-private fun formatAuditTime(timestampMs: Long): String {
+internal fun formatAuditTime(timestampMs: Long): String {
     val formatter = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
     return formatter.format(Date(timestampMs))
 }

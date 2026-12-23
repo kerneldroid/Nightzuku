@@ -17,8 +17,8 @@
     <string name="settings_language">语言</string>
     <string name="settings_user_interface">外观</string>
     <string name="settings_startup">启动</string>
-    <string name="settings_start_on_boot">开机自启动 (Root)</string>
-    <string name="settings_start_on_boot_summary">对于已 Root 的设备，Nightzuku 可以在开机时自动启动</string>
+    <string name="settings_start_on_boot">开机自启动</string>
+    <string name="settings_start_on_boot_summary">重启后以所选方式启动 Nightzuku</string>
 
     <!-- ADB -->
     <string name="development_settings">开发者选项</string>
@@ -169,7 +169,6 @@
     <string name="dialog_requesting_legacy_message"><![CDATA[<b>%1$s</b> 支持新版 Nightzuku，但正在请求旧版接口。这可能是因为 Nightzuku 尚未运行，请在 Nightzuku 应用中检查。<p>旧版接口自 2019 年 3 月起已弃用。]]></string>
     <string name="dialog_requesting_legacy_button_open_shizuku">打开 Nightzuku</string>
     <string name="lab_features_summary">实验性功能</string>
-    <string name="nightdog_section_title">NightDog 服务看门狗</string>
     <string name="nightdog_title">NightDog 看门狗</string>
     <string name="nightdog_summary">监控服务健康状态并在主线程卡死或系统服务断开时自动恢复</string>
     <string name="nightdog_description">NightDog 通过周期性心跳监控服务端主线程，并使用 Binder linkToDeath 跟踪关键系统服务（package、activity、user、appops）。如果服务卡死或丢失关键绑定，NightDog 会终止异常进程以便守护进程自动重启。</string>
@@ -429,4 +428,8 @@
     <string name="offline_resume">离线恢复</string>
     <string name="offline_end">结束会话</string>
     <string name="offline_until">可用至 %1$s</string>
+
+    <!-- TV and Wear OS -->
+    <string name="device_automation_enabled">启用自动化</string>
+    <string name="device_display_language">外观和语言</string>
 </resources>

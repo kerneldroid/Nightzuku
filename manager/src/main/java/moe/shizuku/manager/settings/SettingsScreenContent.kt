@@ -520,19 +520,7 @@ private fun SecurityCategorySection(state: SettingsUiState) {
                                 summary = kindLabel,
                                 checked = user.allowed,
                                 onCheckedChange = { enabled ->
-                                    state.updateSecurityPolicy { cur ->
-                                        val nextUsers = cur.allowedUserIds.toMutableSet()
-                                        if (enabled) {
-                                            nextUsers.add(user.userId)
-                                        } else {
-                                            nextUsers.remove(user.userId)
-                                        }
-                                        cur.copy(
-                                            allowedUserIds = nextUsers,
-                                            allowWorkProfile = if (!enabled && user.isWorkProfile) false else cur.allowWorkProfile,
-                                            allowSecondaryUsers = if (!enabled && !user.isWorkProfile && !user.isIsolated) false else cur.allowSecondaryUsers
-                                        )
-                                    }
+                                    state.updateSecurityPolicy { it.withUserAccess(user, enabled) }
                                 }
                             )
                         }
@@ -759,7 +747,7 @@ internal fun SettingsDialogsHost(
             state.securityPolicy.binderDeliveryMode == SecurityPolicyState.BINDER_DELIVERY_AUTHORIZED_ONLY
         ) 1 else 0
         PlatformChoiceDialog(
-            isWatch = false,
+            isWatch = isWatch,
             isTv = isTv,
             title = stringResource(R.string.settings_security_delivery_mode_title),
             choices = deliveryChoices,
@@ -798,7 +786,7 @@ internal fun SettingsDialogsHost(
         )
         val selectedMethodIndex = if (state.bootLaunchMethod == LaunchMethod.ROOT && state.isRooted) 1 else 0
         PlatformChoiceDialog(
-            isWatch = false,
+            isWatch = isWatch,
             isTv = isTv,
             title = stringResource(R.string.settings_boot_method_title),
             choices = bootMethodChoices,
@@ -820,7 +808,7 @@ internal fun SettingsDialogsHost(
         }
         val selectedTimeout = timeoutValues.indexOf(state.bootDiscoveryTimeoutSec).coerceAtLeast(0)
         PlatformChoiceDialog(
-            isWatch = false,
+            isWatch = isWatch,
             isTv = isTv,
             title = stringResource(R.string.settings_boot_timeout_title),
             choices = timeoutChoices,
@@ -842,7 +830,7 @@ internal fun SettingsDialogsHost(
         }
         val selectedRetries = retryValues.indexOf(state.bootMaxRetries).coerceAtLeast(0)
         PlatformChoiceDialog(
-            isWatch = false,
+            isWatch = isWatch,
             isTv = isTv,
             title = stringResource(R.string.settings_boot_retries_title),
             choices = retryChoices,
@@ -857,7 +845,9 @@ internal fun SettingsDialogsHost(
         )
     }
 
-    if (state.showAdbTcpPortDialog) {
+    if (state.showAdbTcpPortDialog && (isTv || isWatch)) {
+        DevicePortDialog(state, isWatch)
+    } else if (state.showAdbTcpPortDialog) {
         ShizukuExpressiveTheme {
             var portInput by remember(state.adbTcpPort) { mutableStateOf(state.adbTcpPort.toString()) }
             val parsedPort = portInput.trim().toIntOrNull()
