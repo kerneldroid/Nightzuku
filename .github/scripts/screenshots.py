@@ -69,7 +69,16 @@ def wait_for(*required, scroll=False, dismiss=False, tv=False, relaunch=False):
                 gesture("tap", *button)
             continue
         if all(label in labels for label in required):
-            return labels[required[0]], focus
+            coord = labels[required[0]]
+            if scroll:
+                sizes = re.findall(rb"(\d+)x(\d+)", adb("shell", "wm", "size"))
+                if sizes and swipes < 10:
+                    width, height = map(int, sizes[-1])
+                    if coord[1] > height * 0.80:
+                        gesture("swipe", width // 2, height * 3 // 4, width // 2, height // 3, 500)
+                        swipes += 1
+                        continue
+            return coord, focus
         if not labels:
             empty_polls += 1
             if relaunch and empty_polls in (2, 5):
