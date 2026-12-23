@@ -48,7 +48,6 @@ object LargeCommandTransport {
     const val MAX_EXTENDED_CMD_BYTES = ArgvPayloadCodec.MAX_PAYLOAD_BYTES // 4 MiB
 
     private const val MODE_0700 = 0x1C0
-    private const val MODE_0600 = 0x180
     private const val STALE_FILE_AGE_MS = 10 * 60 * 1000L
 
     private val APP_PROCESS_NAMES = setOf("app_process", "app_process32", "app_process64")
@@ -406,14 +405,16 @@ object LargeCommandTransport {
         } else {
             "rm -f -- '$escapedPath' >/dev/null 2>&1 || true\n"
         }
-        scriptFile.writeText(header + cmd[2], StandardCharsets.UTF_8)
+        val scriptBytes = (header + cmd[2]).toByteArray(StandardCharsets.UTF_8)
+        val stream = ArgvPayloadCodec.openNewPrivateOutputStream(scriptFile)
         try {
-            Os.chmod(scriptFile.absolutePath, MODE_0600)
-        } catch (_: Throwable) {
-            scriptFile.setReadable(false, false)
-            scriptFile.setReadable(true, true)
-            scriptFile.setWritable(false, false)
-            scriptFile.setWritable(true, true)
+            stream.use { out ->
+                out.write(scriptBytes)
+                out.flush()
+            }
+        } catch (t: Throwable) {
+            runCatching { scriptFile.delete() }
+            throw t
         }
 
         val rewritten = if (hasPositionalArgs) {

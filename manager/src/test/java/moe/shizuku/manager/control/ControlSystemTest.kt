@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Bundle
 import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
 import moe.shizuku.manager.ShizukuSettings
@@ -13,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -980,5 +982,56 @@ class ControlSystemTest {
         assertEquals(200, ControlAccessRequestActivity.sanitizeRequestReason(huge).length)
         assertEquals("", ControlAccessRequestActivity.sanitizeRequestReason("   \n\u202E  "))
         assertEquals("", ControlAccessRequestActivity.sanitizeRequestReason(null))
+    }
+
+    @Test
+    fun `verifyProviderCall denies unauthenticated ADB shell UID 2000 including root start and nightdog disable`() {
+        val config = ControlConfig(enabled = true)
+        val rootStart = ControlSecurityEngine.verifyProviderCall(
+            config = config,
+            clients = emptyList(),
+            callingUid = 2000,
+            callingPackage = "com.android.shell",
+            callerCertSha256 = null,
+            command = ControlProtocol.CMD_START,
+            mode = ControlProtocol.MODE_ROOT,
+            keyId = null,
+            nonce = null,
+            timestampSec = null,
+            signatureHex = null
+        )
+        assertTrue(rootStart is AuthDecision.Denied)
+        assertEquals(ControlProtocol.CODE_UNAUTHORIZED, (rootStart as AuthDecision.Denied).code)
+
+        val disableNightDog = ControlSecurityEngine.verifyProviderCall(
+            config = config,
+            clients = emptyList(),
+            callingUid = 2000,
+            callingPackage = "com.android.shell",
+            callerCertSha256 = null,
+            command = ControlProtocol.CMD_NIGHTDOG_DISABLE,
+            mode = ControlProtocol.MODE_AUTO,
+            keyId = null,
+            nonce = null,
+            timestampSec = null,
+            signatureHex = null
+        )
+        assertTrue(disableNightDog is AuthDecision.Denied)
+        assertEquals(ControlProtocol.CODE_UNAUTHORIZED, (disableNightDog as AuthDecision.Denied).code)
+    }
+
+    @Test
+    fun `ControlProtocol readTimestamp parses Long, Int, and numeric String without deprecated untyped get`() {
+        val longBundle = Bundle().apply { putLong(ControlProtocol.EXTRA_TIMESTAMP, 1_700_000_000L) }
+        val intBundle = Bundle().apply { putInt(ControlProtocol.EXTRA_TIMESTAMP, 42) }
+        val strBundle = Bundle().apply { putString(ControlProtocol.EXTRA_TIMESTAMP, " 1700000005 ") }
+        val badBundle = Bundle().apply { putString(ControlProtocol.EXTRA_TIMESTAMP, "invalid") }
+
+        assertEquals(1_700_000_000L, ControlProtocol.readTimestamp(longBundle))
+        assertEquals(42L, ControlProtocol.readTimestamp(intBundle))
+        assertEquals(1_700_000_005L, ControlProtocol.readTimestamp(strBundle))
+        assertNull(ControlProtocol.readTimestamp(badBundle))
+        assertNull(ControlProtocol.readTimestamp(Bundle()))
+        assertNull(ControlProtocol.readTimestamp(null))
     }
 }

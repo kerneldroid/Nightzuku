@@ -201,15 +201,23 @@ class AdbBootStartJobService : JobService() {
         // Prefer direct TCP connection when `adb tcpip` is active (no TLS or mDNS required).
         val tcpPort = EnvironmentUtils.getAdbTcpPort()
         if (tcpPort in 1..65535) {
-            if (connectAndStartServer("127.0.0.1", tcpPort, requireTls = false, reviveId = reviveId)) {
-                markBootHandled(bootCount)
-                clearFallbackNotification()
-                Log.i(AppConstants.TAG, "Nightzuku server started via ADB TCP on boot (127.0.0.1:$tcpPort)")
-                return Outcome.DONE
-            }
-            Log.w(AppConstants.TAG, "Direct ADB TCP boot start on port $tcpPort failed")
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                return handleAttemptFailure(bootCount, "ADB TCP boot start on port $tcpPort failed")
+            when (connectAndStartServer("127.0.0.1", tcpPort, requireTls = false, reviveId = reviveId)) {
+                ConnectResult.STARTED -> {
+                    markBootHandled(bootCount)
+                    clearFallbackNotification()
+                    Log.i(AppConstants.TAG, "Nightzuku server started via ADB TCP on boot (127.0.0.1:$tcpPort)")
+                    return Outcome.DONE
+                }
+                ConnectResult.ABORTED -> {
+                    Log.i(AppConstants.TAG, "Direct ADB TCP boot start aborted before running starter (127.0.0.1:$tcpPort)")
+                    return Outcome.DONE
+                }
+                ConnectResult.FAILED -> {
+                    Log.w(AppConstants.TAG, "Direct ADB TCP boot start on port $tcpPort failed")
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                        return handleAttemptFailure(bootCount, "ADB TCP boot start on port $tcpPort failed")
+                    }
+                }
             }
         }
 
@@ -237,14 +245,21 @@ class AdbBootStartJobService : JobService() {
             }
             val (host, port) = probedEndpoint
             AdbPortHistory.record(this, port)
-            val started = connectAndStartServer(host, port, requireTls = true, reviveId = reviveId)
-            return if (started) {
-                markBootHandled(bootCount)
-                clearFallbackNotification()
-                Log.i(AppConstants.TAG, "Nightzuku server started via wireless ADB on boot ($host:$port)")
-                Outcome.DONE
-            } else {
-                handleAttemptFailure(bootCount, "ADB starter command did not bring up binder")
+            val result = connectAndStartServer(host, port, requireTls = true, reviveId = reviveId)
+            return when (result) {
+                ConnectResult.STARTED -> {
+                    markBootHandled(bootCount)
+                    clearFallbackNotification()
+                    Log.i(AppConstants.TAG, "Nightzuku server started via wireless ADB on boot ($host:$port)")
+                    Outcome.DONE
+                }
+                ConnectResult.ABORTED -> {
+                    Log.i(AppConstants.TAG, "Wireless ADB boot start aborted before running starter ($host:$port)")
+                    Outcome.DONE
+                }
+                ConnectResult.FAILED -> {
+                    handleAttemptFailure(bootCount, "ADB starter command did not bring up binder")
+                }
             }
         }
 
@@ -268,16 +283,29 @@ class AdbBootStartJobService : JobService() {
 
         val (host, port) = endpoint
         AdbPortHistory.record(this, port)
-        val started = connectAndStartServer(host, port, requireTls = true, reviveId = reviveId)
+        val result = connectAndStartServer(host, port, requireTls = true, reviveId = reviveId)
 
-        return if (started) {
-            markBootHandled(bootCount)
-            clearFallbackNotification()
-            Log.i(AppConstants.TAG, "Nightzuku server started via wireless ADB on boot ($host:$port)")
-            Outcome.DONE
-        } else {
-            handleAttemptFailure(bootCount, "ADB starter command did not bring up binder")
+        return when (result) {
+            ConnectResult.STARTED -> {
+                markBootHandled(bootCount)
+                clearFallbackNotification()
+                Log.i(AppConstants.TAG, "Nightzuku server started via wireless ADB on boot ($host:$port)")
+                Outcome.DONE
+            }
+            ConnectResult.ABORTED -> {
+                Log.i(AppConstants.TAG, "Wireless ADB boot start aborted before running starter ($host:$port)")
+                Outcome.DONE
+            }
+            ConnectResult.FAILED -> {
+                handleAttemptFailure(bootCount, "ADB starter command did not bring up binder")
+            }
         }
+    }
+
+    private enum class ConnectResult {
+        STARTED,
+        ABORTED,
+        FAILED
     }
 
     private suspend fun connectAndStartServer(
@@ -285,12 +313,15 @@ class AdbBootStartJobService : JobService() {
         port: Int,
         requireTls: Boolean,
         reviveId: Long?
-    ): Boolean {
+    ): ConnectResult {
         return try {
             val keystore = PreferenceAdbKeyStore(ShizukuSettings.getPreferences())
             val key = AdbKey(keystore, "shizuku")
             AdbSettings.beginAdbStartSession()
             try {
+                var tcpPortAfterSwitch: Int? = null
+                var needsFreshTlsConnect = false
+
                 AdbClient(host, port, key, requireTls = requireTls).use { client ->
                     val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
                         if (cause != null) {
@@ -299,27 +330,73 @@ class AdbBootStartJobService : JobService() {
                     }
                     try {
                         client.connect()
-                        if (OfflineRestart.state.value.active) return true
-                        if (reviveId != null && !NightDogClient.canRevive(reviveId)) return true
-                        client.shellCommand(Starter.internalCommand, null)
+                        if (OfflineRestart.state.value.active) return ConnectResult.ABORTED
+                        if (reviveId != null && !NightDogClient.canRevive(reviveId)) return ConnectResult.ABORTED
                         if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
                             val targetPort = ShizukuSettings.getAdbTcpPort()
-                            runCatching { client.enableTcpIp(targetPort) }
-                                .onFailure { Log.w(AppConstants.TAG, "Auto-switch adbd to tcpip:$targetPort failed", it) }
+                            val switchResult = moe.shizuku.manager.adb.AdbTcpSwitch.switchBeforeStart(
+                                client = client,
+                                currentPort = port,
+                                targetPort = targetPort
+                            )
+                            tcpPortAfterSwitch = switchResult.readyTcpPort
+                            needsFreshTlsConnect = switchResult.restartedAdbd && switchResult.readyTcpPort == null
+                            if (!switchResult.restartedAdbd && switchResult.readyTcpPort == null) {
+                                client.shellCommand(Starter.internalCommand, null)
+                                return@use
+                            }
+                        } else {
+                            client.shellCommand(Starter.internalCommand, null)
+                            return@use
                         }
                     } finally {
                         cancelHandle.dispose()
                     }
                 }
+
+                val targetTcp = tcpPortAfterSwitch
+                if (targetTcp != null) {
+                    AdbClient(AdbPortScanner.LOOPBACK_IP, targetTcp, key, requireTls = false).use { tcpClient ->
+                        val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
+                            if (cause != null) {
+                                runCatching { tcpClient.close() }
+                            }
+                        }
+                        try {
+                            tcpClient.connect()
+                            if (OfflineRestart.state.value.active) return ConnectResult.ABORTED
+                            if (reviveId != null && !NightDogClient.canRevive(reviveId)) return ConnectResult.ABORTED
+                            tcpClient.shellCommand(Starter.internalCommand, null)
+                        } finally {
+                            cancelHandle.dispose()
+                        }
+                    }
+                } else if (needsFreshTlsConnect) {
+                    AdbClient(host, port, key, requireTls = requireTls).use { fallbackClient ->
+                        val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
+                            if (cause != null) {
+                                runCatching { fallbackClient.close() }
+                            }
+                        }
+                        try {
+                            fallbackClient.connect()
+                            if (OfflineRestart.state.value.active) return ConnectResult.ABORTED
+                            if (reviveId != null && !NightDogClient.canRevive(reviveId)) return ConnectResult.ABORTED
+                            fallbackClient.shellCommand(Starter.internalCommand, null)
+                        } finally {
+                            cancelHandle.dispose()
+                        }
+                    }
+                }
             } finally {
                 AdbSettings.endAdbStartSession()
             }
-            waitForServerBinder(BINDER_WAIT_TIMEOUT_MS)
+            if (waitForServerBinder(BINDER_WAIT_TIMEOUT_MS)) ConnectResult.STARTED else ConnectResult.FAILED
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             Log.w(AppConstants.TAG, "ADB boot start connection to $host:$port failed", e)
-            false
+            ConnectResult.FAILED
         }
     }
 
@@ -332,7 +409,8 @@ class AdbBootStartJobService : JobService() {
         val scanner = AdbPortScanner(
             log = { Log.d(AppConstants.TAG, it) },
             order = AdbPortScanner.buildOrder(AdbPortHistory.load(this)),
-            requireTlsOnly = true
+            requireTlsOnly = true,
+            initialDelayMs = if (enableMdns) 400L else 0L
         ) { port ->
             discovered.complete(AdbPortScanner.LOOPBACK_IP to port)
         }

@@ -181,9 +181,23 @@ class AdbClient @JvmOverloads constructor(
      */
     fun enableTcpIp(port: Int): String {
         require(port in 1..65535) { "Invalid ADB TCP port: $port" }
+        return openRestartService("tcpip:$port", "restarting into TCP mode")
+    }
+
+    /**
+     * Switches `adbd` back into USB mode via the ADB `usb:` service.
+     *
+     * Because `adbd` restarts itself immediately after accepting `usb:`, an EOF or socket
+     * close after `A_OKAY` is treated as normal completion.
+     */
+    fun enableUsb(): String {
+        return openRestartService("usb:", "restarting into USB mode")
+    }
+
+    private fun openRestartService(service: String, phase: String): String {
         val localId = 2
         val output = StringBuilder()
-        write(A_OPEN, localId, 0, "tcpip:$port")
+        write(A_OPEN, localId, 0, service)
 
         var message = read()
         when (message.command) {
@@ -205,13 +219,13 @@ class AdbClient @JvmOverloads constructor(
                         }
                     }
                 } catch (e: IOException) {
-                    // adbd closes the connection while restarting into TCP mode.
-                    Log.d(TAG, "ADB connection closed while restarting into TCP mode", e)
+                    // adbd closes the connection while restarting.
+                    Log.d(TAG, "ADB connection closed while $phase", e)
                 }
             }
             A_CLSE -> {
                 write(A_CLSE, localId, message.arg0)
-                throw AdbException("adbd rejected tcpip:$port")
+                throw AdbException("adbd rejected $service")
             }
             else -> {
                 error("not A_OKAY or A_CLSE")

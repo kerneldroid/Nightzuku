@@ -453,6 +453,9 @@ class DirectBootStartService : Service() {
     private suspend fun connectAndRunStarter(host: String, port: Int, key: AdbKey, requireTls: Boolean) {
         AdbSettings.beginAdbStartSession()
         try {
+            var tcpPortAfterSwitch: Int? = null
+            var needsFreshTlsConnect = false
+
             AdbClient(host, port, key, requireTls = requireTls).use { client ->
                 val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
                     if (cause != null) {
@@ -463,14 +466,58 @@ class DirectBootStartService : Service() {
                     client.connect()
                     if (OfflineRestart.state.value.active) throw CancellationException("Offline session active")
                     reviveId?.let { if (!NightDogClient.canRevive(it)) throw CancellationException("Recovery canceled") }
-                    client.shellCommand(Starter.internalCommand, null)
                     if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
                         val targetPort = ShizukuSettings.getAdbTcpPort()
-                        runCatching { client.enableTcpIp(targetPort) }
-                            .onFailure { Log.w(TAG, "Auto-switch adbd to tcpip:$targetPort failed", it) }
+                        val switchResult = moe.shizuku.manager.adb.AdbTcpSwitch.switchBeforeStart(
+                            client = client,
+                            currentPort = port,
+                            targetPort = targetPort
+                        )
+                        tcpPortAfterSwitch = switchResult.readyTcpPort
+                        needsFreshTlsConnect = switchResult.restartedAdbd && switchResult.readyTcpPort == null
+                        if (!switchResult.restartedAdbd && switchResult.readyTcpPort == null) {
+                            client.shellCommand(Starter.internalCommand, null)
+                        }
+                    } else {
+                        client.shellCommand(Starter.internalCommand, null)
                     }
                 } finally {
                     cancelHandle.dispose()
+                }
+            }
+
+            val targetTcp = tcpPortAfterSwitch
+            if (targetTcp != null) {
+                AdbClient(AdbPortScanner.LOOPBACK_IP, targetTcp, key, requireTls = false).use { tcpClient ->
+                    val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
+                        if (cause != null) {
+                            runCatching { tcpClient.close() }
+                        }
+                    }
+                    try {
+                        tcpClient.connect()
+                        if (OfflineRestart.state.value.active) throw CancellationException("Offline session active")
+                        reviveId?.let { if (!NightDogClient.canRevive(it)) throw CancellationException("Recovery canceled") }
+                        tcpClient.shellCommand(Starter.internalCommand, null)
+                    } finally {
+                        cancelHandle.dispose()
+                    }
+                }
+            } else if (needsFreshTlsConnect) {
+                AdbClient(host, port, key, requireTls = requireTls).use { fallbackClient ->
+                    val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
+                        if (cause != null) {
+                            runCatching { fallbackClient.close() }
+                        }
+                    }
+                    try {
+                        fallbackClient.connect()
+                        if (OfflineRestart.state.value.active) throw CancellationException("Offline session active")
+                        reviveId?.let { if (!NightDogClient.canRevive(it)) throw CancellationException("Recovery canceled") }
+                        fallbackClient.shellCommand(Starter.internalCommand, null)
+                    } finally {
+                        cancelHandle.dispose()
+                    }
                 }
             }
         } finally {

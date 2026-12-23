@@ -407,6 +407,9 @@ private class ViewModel(
             runCatching {
                 moe.shizuku.manager.adb.AdbSettings.beginAdbStartSession()
                 try {
+                    var tcpPortAfterSwitch: Int? = null
+                    var needsFreshTlsConnect = false
+
                     AdbClient(host, port, key, requireTls = requireTls).use { client ->
                         val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
                             if (cause != null) {
@@ -415,28 +418,83 @@ private class ViewModel(
                         }
                         try {
                             client.connect()
-                            client.shellCommand(Starter.internalCommand) {
-                                synchronized(outputLock) {
-                                    sb.append(String(it))
-                                }
-                                postResult()
-                            }
                             if (requireTls && ShizukuSettings.isAdbTcpModeEnabled()) {
                                 val targetPort = ShizukuSettings.getAdbTcpPort()
-                                if (port != targetPort) {
-                                    runCatching {
-                                        val tcpResp = client.enableTcpIp(targetPort)
-                                        if (tcpResp.isNotEmpty()) {
-                                            appendLine(tcpResp)
-                                            postResult()
+                                val switchResult = moe.shizuku.manager.adb.AdbTcpSwitch.switchBeforeStart(
+                                    client = client,
+                                    currentPort = port,
+                                    targetPort = targetPort
+                                )
+                                if (switchResult.response.isNotEmpty()) {
+                                    appendLine(switchResult.response)
+                                    postResult()
+                                }
+                                tcpPortAfterSwitch = switchResult.readyTcpPort
+                                needsFreshTlsConnect = switchResult.restartedAdbd && switchResult.readyTcpPort == null
+                                if (!switchResult.restartedAdbd && switchResult.readyTcpPort == null) {
+                                    client.shellCommand(Starter.internalCommand) {
+                                        synchronized(outputLock) {
+                                            sb.append(String(it))
                                         }
-                                    }.onFailure {
-                                        Log.w(moe.shizuku.manager.AppConstants.TAG, "Auto-switch adbd to tcpip:$targetPort failed", it)
+                                        postResult()
                                     }
+                                }
+                            } else {
+                                client.shellCommand(Starter.internalCommand) {
+                                    synchronized(outputLock) {
+                                        sb.append(String(it))
+                                    }
+                                    postResult()
                                 }
                             }
                         } finally {
                             cancelHandle.dispose()
+                        }
+                    }
+
+                    val targetTcp = tcpPortAfterSwitch
+                    if (targetTcp != null) {
+                        AdbClient(
+                            moe.shizuku.manager.adb.AdbPortScanner.LOOPBACK_IP,
+                            targetTcp,
+                            key,
+                            requireTls = false
+                        ).use { tcpClient ->
+                            val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
+                                if (cause != null) {
+                                    runCatching { tcpClient.close() }
+                                }
+                            }
+                            try {
+                                tcpClient.connect()
+                                tcpClient.shellCommand(Starter.internalCommand) {
+                                    synchronized(outputLock) {
+                                        sb.append(String(it))
+                                    }
+                                    postResult()
+                                }
+                            } finally {
+                                cancelHandle.dispose()
+                            }
+                        }
+                    } else if (needsFreshTlsConnect) {
+                        AdbClient(host, port, key, requireTls = requireTls).use { fallbackClient ->
+                            val cancelHandle = coroutineContext.job.invokeOnCompletion { cause ->
+                                if (cause != null) {
+                                    runCatching { fallbackClient.close() }
+                                }
+                            }
+                            try {
+                                fallbackClient.connect()
+                                fallbackClient.shellCommand(Starter.internalCommand) {
+                                    synchronized(outputLock) {
+                                        sb.append(String(it))
+                                    }
+                                    postResult()
+                                }
+                            } finally {
+                                cancelHandle.dispose()
+                            }
                         }
                     }
                 } finally {

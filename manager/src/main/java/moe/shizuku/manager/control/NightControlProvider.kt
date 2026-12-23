@@ -84,7 +84,7 @@ class NightControlProvider : ContentProvider() {
         verifiedPkg: String?,
         callerCert: String?
     ): Bundle {
-        val isPrivileged = callingUid == Process.myUid() || callingUid == 0 || callingUid == 2000
+        val isPrivileged = callingUid == Process.myUid() || callingUid == 0
         val client = if (!verifiedPkg.isNullOrBlank()) {
             clients.firstOrNull { it.packageName == verifiedPkg }
         } else {
@@ -159,7 +159,7 @@ class NightControlProvider : ContentProvider() {
         val keyId = extras?.getString(ControlProtocol.EXTRA_KEY_ID)
         val nonce = extras?.getString(ControlProtocol.EXTRA_NONCE)
         val signature = extras?.getString(ControlProtocol.EXTRA_SIGNATURE)
-        val timestamp = readTimestamp(extras)
+        val timestamp = ControlProtocol.readTimestamp(extras)
 
         val decision = ControlSecurityEngine.verifyProviderCall(
             config = config,
@@ -223,17 +223,6 @@ class NightControlProvider : ContentProvider() {
             return reportedPackage
         }
         return if (uidPackages.size == 1) uidPackages[0] else null
-    }
-
-    private fun readTimestamp(extras: Bundle?): Long? {
-        if (extras == null || !extras.containsKey(ControlProtocol.EXTRA_TIMESTAMP)) return null
-        val raw = extras.get(ControlProtocol.EXTRA_TIMESTAMP)
-        return when (raw) {
-            is Long -> raw
-            is Int -> raw.toLong()
-            is String -> raw.trim().toLongOrNull()
-            else -> null
-        }
     }
 
     override fun query(

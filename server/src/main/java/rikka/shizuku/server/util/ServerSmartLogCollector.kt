@@ -85,12 +85,15 @@ object ServerSmartLogCollector {
             appendLine()
             appendLine(getOrRunQprCompatAudit())
         }
+        // Write only to the local spool from the uncaught exception handler; synchronous Binder
+        // IPC to ActivityManager can deadlock process exit during system_server stalls.
         recordSnapshot(
             source = "SERVER",
             category = "SERVER_UNCAUGHT_CRASH",
             severity = "FATAL",
             summary = "Uncaught ${throwable.javaClass.simpleName} in shizuku_server thread '${thread.name}': ${throwable.message ?: "no message"}",
-            details = details
+            details = details,
+            pushToManager = false
         )
     }
 
@@ -160,12 +163,14 @@ object ServerSmartLogCollector {
     }
 
     @JvmStatic
+    @JvmOverloads
     fun recordSnapshot(
         source: String,
         category: String,
         severity: String,
         summary: String,
-        details: String
+        details: String,
+        pushToManager: Boolean = true
     ) {
         val snap = SmartLogSnapshot(
             source = source,
@@ -180,7 +185,9 @@ object ServerSmartLogCollector {
             snapshots.addAll(updated)
             SmartLogEngine.appendServerSnapshot(snap)
         }
-        pushSnapshotToManagerProvider(snap)
+        if (pushToManager) {
+            pushSnapshotToManagerProvider(snap)
+        }
     }
 
     /**

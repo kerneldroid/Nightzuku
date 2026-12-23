@@ -1,11 +1,14 @@
 package moe.shizuku.starter
 
+import android.system.ErrnoException
 import android.system.Os
+import android.system.OsConstants
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.FileDescriptor
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
@@ -39,6 +42,54 @@ object ArgvPayloadCodec {
         }
     }
 
+    /**
+     * Opens a brand-new regular file atomically with mode `0600` (`O_CREAT | O_EXCL | O_NOFOLLOW |
+     * O_CLOEXEC`) so secrets are never readable under a permissive process `umask`.
+     */
+    @JvmStatic
+    @Throws(IOException::class)
+    fun openNewPrivateOutputStream(file: File): FileOutputStream {
+        val fd: FileDescriptor = try {
+            val flags = OsConstants.O_WRONLY or
+                OsConstants.O_CREAT or
+                OsConstants.O_EXCL or
+                OsConstants.O_NOFOLLOW or
+                OsConstants.O_CLOEXEC
+            Os.open(file.absolutePath, flags, MODE_0600)
+        } catch (e: ErrnoException) {
+            throw IOException("Failed to create private file ${file.name}: ${e.message}", e)
+        } catch (_: UnsatisfiedLinkError) {
+            return createPrivateOutputStreamFallback(file)
+        } catch (_: UnsupportedOperationException) {
+            return createPrivateOutputStreamFallback(file)
+        } catch (e: RuntimeException) {
+            if (e.message?.contains("not mocked") == true) {
+                return createPrivateOutputStreamFallback(file)
+            }
+            throw e
+        }
+        return try {
+            // Ensure mode 0600 even if the process umask were unexpectedly stricter or unusual.
+            runCatching { Os.fchmod(fd, MODE_0600) }
+            FileOutputStream(fd)
+        } catch (t: Throwable) {
+            runCatching { Os.close(fd) }
+            runCatching { file.delete() }
+            throw t
+        }
+    }
+
+    private fun createPrivateOutputStreamFallback(file: File): FileOutputStream {
+        if (!file.createNewFile()) {
+            throw IOException("Private file already exists: ${file.name}")
+        }
+        file.setReadable(false, false)
+        file.setReadable(true, true)
+        file.setWritable(false, false)
+        file.setWritable(true, true)
+        return FileOutputStream(file)
+    }
+
     @JvmStatic
     @Throws(IOException::class)
     fun write(file: File, targetClass: String, args: Array<String>) {
@@ -60,26 +111,23 @@ object ArgvPayloadCodec {
             b
         }
 
-        DataOutputStream(BufferedOutputStream(FileOutputStream(file))).use { out ->
-            out.writeInt(MAGIC)
-            out.writeInt(VERSION)
-            out.writeInt(targetBytes.size)
-            out.write(targetBytes)
-            out.writeInt(encodedArgs.size)
-            for (argBytes in encodedArgs) {
-                out.writeInt(argBytes.size)
-                out.write(argBytes)
-            }
-            out.flush()
-        }
-
+        val stream = openNewPrivateOutputStream(file)
         try {
-            Os.chmod(file.absolutePath, MODE_0600)
-        } catch (_: Throwable) {
-            file.setReadable(false, false)
-            file.setReadable(true, true)
-            file.setWritable(false, false)
-            file.setWritable(true, true)
+            DataOutputStream(BufferedOutputStream(stream)).use { out ->
+                out.writeInt(MAGIC)
+                out.writeInt(VERSION)
+                out.writeInt(targetBytes.size)
+                out.write(targetBytes)
+                out.writeInt(encodedArgs.size)
+                for (argBytes in encodedArgs) {
+                    out.writeInt(argBytes.size)
+                    out.write(argBytes)
+                }
+                out.flush()
+            }
+        } catch (t: Throwable) {
+            runCatching { file.delete() }
+            throw t
         }
     }
 

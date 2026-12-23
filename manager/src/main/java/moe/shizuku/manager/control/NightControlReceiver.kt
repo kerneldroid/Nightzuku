@@ -6,9 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuSettings
 
 /**
@@ -41,7 +45,7 @@ class NightControlReceiver : BroadcastReceiver() {
         val rawKey = intent.getStringExtra(ControlProtocol.EXTRA_KEY)
         val nonce = intent.getStringExtra(ControlProtocol.EXTRA_NONCE)
         val signature = intent.getStringExtra(ControlProtocol.EXTRA_SIGNATURE)
-        val timestamp = readTimestamp(intent)
+        val timestamp = ControlProtocol.readTimestamp(intent.extras)
 
         val sentFromPkg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             runCatching { sentFromPackage }.getOrNull()
@@ -114,7 +118,7 @@ class NightControlReceiver : BroadcastReceiver() {
             if (ordered) {
                 pending.setResult(resultCodeValue, respCode, responseBundle)
             }
-            CoroutineScope(Dispatchers.IO).launch {
+            receiverScope.launch {
                 try {
                     NightzukuControlRuntime.awaitPendingOperation()
                 } finally {
@@ -128,15 +132,10 @@ class NightControlReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun readTimestamp(intent: Intent): Long? {
-        val extras = intent.extras ?: return null
-        if (!extras.containsKey(ControlProtocol.EXTRA_TIMESTAMP)) return null
-        val raw = extras.get(ControlProtocol.EXTRA_TIMESTAMP)
-        return when (raw) {
-            is Long -> raw
-            is Int -> raw.toLong()
-            is String -> raw.trim().toLongOrNull()
-            else -> null
+    companion object {
+        private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+            Log.w(AppConstants.TAG, "Unhandled error in NightControlReceiver coroutine", throwable)
         }
+        private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
     }
 }

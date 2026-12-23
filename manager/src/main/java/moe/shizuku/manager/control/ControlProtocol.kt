@@ -166,4 +166,19 @@ object ControlProtocol {
         }
         putLong(RESP_TIMESTAMP, System.currentTimeMillis() / 1000L)
     }
+
+    /**
+     * Reads [EXTRA_TIMESTAMP] accepting `Long`, `Int`, or numeric `String` without using the
+     * deprecated untyped `Bundle.get(String)`.
+     */
+    internal fun readTimestamp(extras: Bundle?): Long? {
+        if (extras == null || !extras.containsKey(EXTRA_TIMESTAMP)) return null
+        val sentinel = Long.MIN_VALUE
+        val asLong = extras.getLong(EXTRA_TIMESTAMP, sentinel)
+        if (asLong != sentinel) return asLong
+        val intSentinel = Int.MIN_VALUE
+        val asInt = extras.getInt(EXTRA_TIMESTAMP, intSentinel)
+        if (asInt != intSentinel) return asInt.toLong()
+        return extras.getString(EXTRA_TIMESTAMP)?.trim()?.toLongOrNull()
+    }
 }

@@ -559,5 +559,5 @@ object ControlSecurityEngine {
     }
 
     private fun isPrivilegedSystemUid(uid: Int): Boolean =
-        uid == Process.myUid() || uid == 0 || uid == 2000
+        uid == Process.myUid() || uid == 0
 }
