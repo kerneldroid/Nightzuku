@@ -82,10 +82,15 @@ class AdbPairingService : Service() {
         Log.i(tag, "Pairing service host: $host, port: $port")
         if (!started || notificationSession.isWorking) return@Observer
 
+        val previousEndpoint = notificationSession.discoveredEndpoint
         notificationSession.updateDiscovery(pair)
         if (notificationSession.discoveredEndpoint == null) {
+            cancelReplyPendingIntent()
             getSystemService(NotificationManager::class.java).notify(foregroundNotificationId, searchingNotification)
             return@Observer
+        }
+        if (previousEndpoint != null && previousEndpoint != notificationSession.discoveredEndpoint) {
+            cancelReplyPendingIntent()
         }
 
         val autoCode = pendingAutoCode
@@ -196,6 +201,7 @@ class AdbPairingService : Service() {
         if (!started) return
         started = false
         notificationSession.clearDiscovery()
+        cancelReplyPendingIntent()
         adbMdns?.stop()
         adbMdns = null
     }
@@ -203,6 +209,7 @@ class AdbPairingService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         stopSearch()
+        cancelReplyPendingIntent()
         notificationSession.invalidateAttempt()
         serviceScope.cancel()
     }
@@ -288,6 +295,7 @@ class AdbPairingService : Service() {
             text = getString(R.string.notification_adb_pairing_succeed_text)
 
             stopSearch()
+            AdbMdnsKeepAlive.startAfterPairing(this@AdbPairingService)
         } else {
             title = getString(R.string.notification_adb_pairing_failed_title)
 
@@ -346,6 +354,16 @@ class AdbPairingService : Service() {
             .build()
     }
 
+    private fun cancelReplyPendingIntent() {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_NO_CREATE
+        } else {
+            PendingIntent.FLAG_NO_CREATE
+        }
+        val intent = Intent(this, AdbPairingService::class.java).setAction(replyAction)
+        PendingIntent.getForegroundService(this, replyRequestId, intent, flags)?.cancel()
+    }
+
     private fun replyNotificationAction(host: String, port: Int): Notification.Action {
         val remoteInput = RemoteInput.Builder(remoteInputResultKey).run {
             setLabel(getString(R.string.dialog_adb_pairing_paring_code))
@@ -357,9 +375,9 @@ class AdbPairingService : Service() {
             replyRequestId,
             replyIntent(this, host, port),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_CANCEL_CURRENT
             else
-                PendingIntent.FLAG_UPDATE_CURRENT
+                PendingIntent.FLAG_CANCEL_CURRENT
         )
 
         return Notification.Action.Builder(

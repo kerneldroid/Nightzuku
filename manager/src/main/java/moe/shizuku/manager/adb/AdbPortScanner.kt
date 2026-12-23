@@ -39,6 +39,7 @@ class AdbPortScanner(
     private val threads: Int = DEFAULT_THREADS,
     private val connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
     private val probeTimeoutMs: Int = DEFAULT_PROBE_TIMEOUT_MS,
+    private val initialDelayMs: Long = 0L,
     private val onPort: (Int) -> Unit,
 ) {
 
@@ -70,6 +71,15 @@ class AdbPortScanner(
     }
 
     private fun scanLoop(gen: Int) {
+        if (initialDelayMs > 0L) {
+            try {
+                Thread.sleep(initialDelayMs)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
+            if (gen != generation.get() || hit.get()) return
+        }
         val t0 = SystemClock.elapsedRealtime()
         val targetAddr = runCatching { InetAddress.getByName(host) }.getOrElse {
             log?.invoke("scan: failed to resolve host=$host: $it")
@@ -176,7 +186,7 @@ class AdbPortScanner(
         private const val LEARNED_MARGIN = 500
         private const val PROC_PORT_RANGE = "/proc/sys/net/ipv4/ip_local_port_range"
 
-        private const val DEFAULT_THREADS = 64
+        private const val DEFAULT_THREADS = 32
         private const val DEFAULT_CONNECT_TIMEOUT_MS = 300
         private const val DEFAULT_PROBE_TIMEOUT_MS = 600
         private const val PASS_GAP_MS = 50L
