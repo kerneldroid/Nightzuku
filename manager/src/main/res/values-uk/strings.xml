@@ -147,6 +147,7 @@
     <!-- About -->
     <string name="action_about">Про застосунок</string>
     <string name="menu_more_options">Більше</string>
+    <string name="home_menu_app_info">Відомості про застосунок</string>
     <string name="home_menu_report_issue">Повідомити про помилку</string>
     <string name="about_source_code_button">Вихідний код</string>
     <string name="about_view_source_code"><![CDATA[Вихідний код: %s]]></string>

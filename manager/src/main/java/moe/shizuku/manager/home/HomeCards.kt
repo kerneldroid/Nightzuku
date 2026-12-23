@@ -47,11 +47,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.AppSettingsAlt
 import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.Feedback
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuGroup
@@ -145,6 +144,7 @@ internal fun HomeScreen(
     onCopyDiagnostics: (String) -> Unit,
     onOpenSmartLogs: () -> Unit = {},
     onOpenDeveloperOptions: () -> Unit = {},
+    onOpenAppInfo: () -> Unit = {},
     onReportIssue: () -> Unit = {},
     onRequestLocalNetworkPermission: () -> Unit
 ) {
@@ -229,6 +229,7 @@ internal fun HomeScreen(
             onCopyDiagnostics = onCopyDiagnostics,
             onOpenSmartLogs = onOpenSmartLogs,
             onOpenDeveloperOptions = onOpenDeveloperOptions,
+            onOpenAppInfo = onOpenAppInfo,
             onReportIssue = onReportIssue,
             onRequestLocalNetworkPermission = onRequestLocalNetworkPermission
         )
@@ -260,6 +261,7 @@ internal fun HomeScreen(
     onCopyDiagnostics: (String) -> Unit,
     onOpenSmartLogs: () -> Unit = {},
     onOpenDeveloperOptions: () -> Unit = {},
+    onOpenAppInfo: () -> Unit = {},
     onReportIssue: () -> Unit = {},
     onRequestLocalNetworkPermission: () -> Unit
 ) {
@@ -314,21 +316,6 @@ internal fun HomeScreen(
                                 shapes = MenuDefaults.groupShape(0, 2)
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.home_refresh)) },
-                                    trailingContent = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Refresh,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(MenuDefaults.TrailingIconSize)
-                                        )
-                                    },
-                                    shape = MenuDefaults.itemShape(0, 3).shape,
-                                    onClick = {
-                                        menuExpanded = false
-                                        onRefresh()
-                                    }
-                                )
-                                DropdownMenuItem(
                                     text = { Text(stringResource(R.string.development_settings)) },
                                     trailingContent = {
                                         Icon(
@@ -337,25 +324,25 @@ internal fun HomeScreen(
                                             modifier = Modifier.size(MenuDefaults.TrailingIconSize)
                                         )
                                     },
-                                    shape = MenuDefaults.itemShape(1, 3).shape,
+                                    shape = MenuDefaults.itemShape(0, 2).shape,
                                     onClick = {
                                         menuExpanded = false
                                         onOpenDeveloperOptions()
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.smart_log_dialog_title)) },
+                                    text = { Text(stringResource(R.string.home_menu_app_info)) },
                                     trailingContent = {
                                         Icon(
-                                            imageVector = Icons.Rounded.BugReport,
+                                            imageVector = Icons.Rounded.AppSettingsAlt,
                                             contentDescription = null,
                                             modifier = Modifier.size(MenuDefaults.TrailingIconSize)
                                         )
                                     },
-                                    shape = MenuDefaults.itemShape(2, 3).shape,
+                                    shape = MenuDefaults.itemShape(1, 2).shape,
                                     onClick = {
                                         menuExpanded = false
-                                        onOpenSmartLogs()
+                                        onOpenAppInfo()
                                     }
                                 )
                             }

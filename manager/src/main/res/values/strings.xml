@@ -155,6 +155,7 @@ With %1$s, in any terminal app, you can connect to and interact with the shell r
     <!-- About -->
     <string name="action_about">About</string>
     <string name="menu_more_options">More options</string>
+    <string name="home_menu_app_info">App info</string>
     <string name="home_menu_report_issue">Report issue</string>
     <string name="about_source_code_button">Source code</string>
     <string name="about_view_source_code"><![CDATA[View source code at %s]]></string>

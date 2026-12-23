@@ -182,6 +182,7 @@ abstract class HomeActivity : AppActivity() {
                             showManualSmartLogDialog = true
                         },
                         onOpenDeveloperOptions = { openDeveloperOptions() },
+                        onOpenAppInfo = { openAppInfo() },
                         onReportIssue = {
                             CustomTabsHelper.launchUrlOrCopy(this@HomeActivity, Helps.GITHUB_ISSUES_URL)
                         },
@@ -472,6 +473,18 @@ abstract class HomeActivity : AppActivity() {
             startActivity(intent)
         } catch (e: android.content.ActivityNotFoundException) {
             LOGGER.w("Developer options activity not found", e)
+        }
+    }
+
+    private fun openAppInfo() {
+        val intent = Intent(
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.fromParts("package", packageName, null)
+        )
+        try {
+            startActivity(intent)
+        } catch (e: android.content.ActivityNotFoundException) {
+            LOGGER.w("App info activity not found", e)
         }
     }
 
