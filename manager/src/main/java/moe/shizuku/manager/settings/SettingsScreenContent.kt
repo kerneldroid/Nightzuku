@@ -640,10 +640,7 @@ private fun LanguageCategorySection(
             count = itemCount,
             icon = R.drawable.ic_baseline_link_24,
             title = stringResource(R.string.settings_translation),
-            summary = stringResource(
-                R.string.settings_translation_summary,
-                stringResource(R.string.app_name)
-            ),
+            summary = stringResource(R.string.settings_translation_summary),
             onClick = onOpenTranslationUrl
         )
     }
@@ -657,8 +654,32 @@ internal fun SettingsDialogsHost(
     localeOptions: List<LocaleOption>,
     nightValues: List<Int>,
     nightLabels: List<String>,
-    onRecreate: () -> Unit
+    onRecreate: () -> Unit,
+    onOpenTranslationUrl: () -> Unit = {}
 ) {
+    if (state.showTranslationDialog) {
+        AlertDialog(
+            onDismissRequest = { state.showTranslationDialog = false },
+            title = { Text(stringResource(R.string.settings_translation)) },
+            text = { Text(stringResource(R.string.settings_translation_dialog_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        state.showTranslationDialog = false
+                        onOpenTranslationUrl()
+                    }
+                ) {
+                    Text(stringResource(R.string.settings_translation_open_prs))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { state.showTranslationDialog = false }) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            }
+        )
+    }
+
     if (state.showOfflineDialog) {
         val offline by OfflineRestart.state.collectAsState()
         PlatformChoiceDialog(

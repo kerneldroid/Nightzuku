@@ -86,12 +86,7 @@ class SettingsActivity : AppActivity() {
                         contributors = contributors,
                         onNavigateUp = { finish() },
                         onOpenLabFeatures = openLab,
-                        onOpenTranslationUrl = {
-                            CustomTabsHelper.launchUrlOrCopy(
-                                this@SettingsActivity,
-                                getString(R.string.translation_url)
-                            )
-                        }
+                        onOpenTranslationUrl = { state.showTranslationDialog = true }
                     )
                 }
 
@@ -102,7 +97,13 @@ class SettingsActivity : AppActivity() {
                     localeOptions = localeOptions,
                     nightValues = nightValues,
                     nightLabels = nightLabels,
-                    onRecreate = { recreate() }
+                    onRecreate = { recreate() },
+                    onOpenTranslationUrl = {
+                        CustomTabsHelper.launchUrlOrCopy(
+                            this@SettingsActivity,
+                            getString(R.string.translation_url)
+                        )
+                    }
                 )
             }
         }

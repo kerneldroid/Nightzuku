@@ -160,6 +160,7 @@ internal class SettingsUiState(
     var useSystemColor by mutableStateOf(ThemeHelper.isUsingSystemColor())
 
     var showLanguageDialog by mutableStateOf(false)
+    var showTranslationDialog by mutableStateOf(false)
     var showNightDialog by mutableStateOf(false)
     var showDeliveryModeDialog by mutableStateOf(false)
 

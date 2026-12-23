@@ -139,8 +139,10 @@
     <string name="settings_black_night_theme_summary">Use the pure black theme if night mode is enabled</string>
     <string name="settings_startup">Startup</string>
     <string name="settings_translation_contributors">Translation contributors</string>
-    <string name="settings_translation">Participate in translation</string>
-    <string name="settings_translation_summary">Help us translate %s into your language</string>
+    <string name="settings_translation">Translations</string>
+    <string name="settings_translation_summary">Maintained by the author with AI. No new built-in languages; fixes welcome via PR.</string>
+    <string name="settings_translation_dialog_message">Translations are maintained by the author with AI assistance. No additional built-in languages are planned. If you spot a wording issue, you can submit a fix via pull request on GitHub.</string>
+    <string name="settings_translation_open_prs">Open PRs</string>
     <string name="settings_start_on_boot">Start on boot</string>
     <string name="settings_start_on_boot_summary">Start Nightzuku after reboot with the selected method</string>
     <string name="settings_use_system_color">Use system theme color</string>

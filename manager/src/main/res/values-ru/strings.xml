@@ -131,8 +131,10 @@
     <string name="settings_black_night_theme_summary">Использовать чисто чёрную тему при включённом ночном режиме</string>
     <string name="settings_startup">Автозапуск</string>
     <string name="settings_translation_contributors">Участники перевода</string>
-    <string name="settings_translation">Участвовать в переводе</string>
-    <string name="settings_translation_summary">Помогите перевести %s на ваш язык</string>
+    <string name="settings_translation">Переводы</string>
+    <string name="settings_translation_summary">Обновляются автором с ИИ. Новые языки не добавляются; правки можно отправить через PR.</string>
+    <string name="settings_translation_dialog_message">Переводы поддерживаются автором с помощью ИИ. Новые встроенные языки не планируются. Если заметите неточность, правку можно предложить через pull request на GitHub.</string>
+    <string name="settings_translation_open_prs">Открыть PR</string>
     <string name="settings_start_on_boot">Запускать при загрузке</string>
     <string name="settings_start_on_boot_summary">Запускать Nightzuku выбранным способом после перезагрузки</string>
     <string name="settings_use_system_color">Использовать цвет системной темы</string>

@@ -120,8 +120,10 @@
     <string name="settings_black_night_theme">純黑夜間主題</string>
     <string name="settings_black_night_theme_summary">啟用深色模式時使用純黑背景</string>
     <string name="settings_translation_contributors">翻譯貢獻者</string>
-    <string name="settings_translation">參与翻譯</string>
-    <string name="settings_translation_summary">說明我們將 %s 翻譯成您的語言</string>
+    <string name="settings_translation">翻譯說明</string>
+    <string name="settings_translation_summary">由作者藉助 AI 維護，不再新增內建語言；歡迎透過 PR 提交修正。</string>
+    <string name="settings_translation_dialog_message">翻譯由作者藉助 AI 維護，不再計劃新增內建語言。如發現措辭問題，歡迎在 GitHub 上提交 pull request 修正。</string>
+    <string name="settings_translation_open_prs">檢視 PR</string>
     <string name="settings_use_system_color">使用係統主題顏色</string>
     <string name="settings_category_startup_summary">開機自動啟動 Nightzuku</string>
     <string name="settings_category_appearance_summary">主題、深色模式与配色</string>
