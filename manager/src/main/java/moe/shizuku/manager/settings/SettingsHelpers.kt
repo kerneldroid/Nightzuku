@@ -180,9 +180,9 @@ internal class SettingsUiState(
     var disableUsbAdbOnStop by mutableStateOf(ShizukuSettings.isDisableUsbAdbOnStopEnabled())
     var showAdbTcpPortDialog by mutableStateOf(false)
 
-    var serverRunning by mutableStateOf(SecurityPolicyClient.isServerAvailable())
-    var securityPolicy by mutableStateOf(SecurityPolicyClient.getSecurityPolicy() ?: SecurityPolicyState())
-    var deviceUsers by mutableStateOf(SecurityPolicyClient.getDeviceUsers())
+    var serverRunning by mutableStateOf(false)
+    var securityPolicy by mutableStateOf(SecurityPolicyState())
+    var deviceUsers by mutableStateOf<List<DeviceUserEntry>>(emptyList())
 
     var adminStatus by mutableStateOf(DeviceAdminRecovery.refreshStatus(context))
     var transferTargets by mutableStateOf<List<DeviceAdminRecovery.TransferTarget>>(emptyList())
@@ -278,25 +278,53 @@ internal class SettingsUiState(
         }
     }
 
+    private var securityRefreshGeneration = 0L
+
     fun refreshSecurityState() {
-        val running = SecurityPolicyClient.isServerAvailable()
-        serverRunning = running
-        if (running) {
-            SecurityPolicyClient.getSecurityPolicy()?.let { securityPolicy = it }
-            deviceUsers = SecurityPolicyClient.getDeviceUsers()
-        } else {
-            deviceUsers = emptyList()
+        val gen = ++securityRefreshGeneration
+        coroutineScope.launch {
+            val (running, policy, users) = withContext(Dispatchers.IO) {
+                val available = SecurityPolicyClient.isServerAvailable()
+                if (available) {
+                    Triple(
+                        true,
+                        SecurityPolicyClient.getSecurityPolicy(),
+                        SecurityPolicyClient.getDeviceUsers()
+                    )
+                } else {
+                    Triple(false, null, emptyList())
+                }
+            }
+            if (gen != securityRefreshGeneration) return@launch
+            serverRunning = running
+            if (running) {
+                policy?.let { securityPolicy = it }
+                deviceUsers = users
+            } else {
+                deviceUsers = emptyList()
+            }
+            refreshAdminState()
         }
-        refreshAdminState()
     }
 
     fun updateSecurityPolicy(transform: (SecurityPolicyState) -> SecurityPolicyState) {
         val updated = transform(securityPolicy)
-        if (SecurityPolicyClient.setSecurityPolicy(updated)) {
-            securityPolicy = updated
-            deviceUsers = SecurityPolicyClient.getDeviceUsers()
-        } else {
-            refreshSecurityState()
+        val gen = ++securityRefreshGeneration
+        coroutineScope.launch {
+            val (applied, users) = withContext(Dispatchers.IO) {
+                if (SecurityPolicyClient.setSecurityPolicy(updated)) {
+                    true to SecurityPolicyClient.getDeviceUsers()
+                } else {
+                    false to emptyList()
+                }
+            }
+            if (gen != securityRefreshGeneration) return@launch
+            if (applied) {
+                securityPolicy = updated
+                deviceUsers = users
+            } else {
+                refreshSecurityState()
+            }
         }
     }
 

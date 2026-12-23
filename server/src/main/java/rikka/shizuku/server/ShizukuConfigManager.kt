@@ -29,10 +29,28 @@ import rikka.shizuku.server.util.UsersCompat
 class ShizukuConfigManager : ConfigManager() {
 
     private val config: ShizukuConfig = load()
+    private val lastConnectedTimestamps: MutableMap<Int, Long> = HashMap<Int, Long>().apply {
+        config.packages?.forEach { entry ->
+            if (entry.lastConnectedAt > 0L) {
+                put(entry.uid, entry.lastConnectedAt)
+            }
+        }
+        loadLastConnectedFrom(LAST_CONNECTED_ATOMIC_FILE).forEach { (uid, ts) ->
+            val current = get(uid) ?: 0L
+            if (ts > current) {
+                put(uid, ts)
+            }
+        }
+    }
 
     private val mWriteRunner = Runnable {
         val jsonSnapshot = synchronized(this) { toJson(config) }
         writeJson(jsonSnapshot)
+    }
+
+    private val mLastConnectedWriteRunner = Runnable {
+        val jsonSnapshot = synchronized(this) { toLastConnectedJson(lastConnectedTimestamps) }
+        writeJsonTo(LAST_CONNECTED_ATOMIC_FILE, jsonSnapshot)
     }
 
     init {
@@ -283,11 +301,18 @@ class ShizukuConfigManager : ConfigManager() {
     }
 
     @Synchronized
+    fun getLastConnectedAt(uid: Int): Long {
+        return lastConnectedTimestamps[uid] ?: findLocked(uid)?.lastConnectedAt ?: 0L
+    }
+
+    @Synchronized
     fun recordConnection(uid: Int, timestampMs: Long = System.currentTimeMillis()) {
         val entry = findLocked(uid) ?: return
-        if (timestampMs > entry.lastConnectedAt) {
+        val current = maxOf(lastConnectedTimestamps[uid] ?: 0L, entry.lastConnectedAt)
+        if (timestampMs > current) {
+            lastConnectedTimestamps[uid] = timestampMs
             entry.lastConnectedAt = timestampMs
-            scheduleWriteLocked()
+            scheduleLastConnectedWriteLocked()
         }
     }
 
@@ -352,6 +377,17 @@ class ShizukuConfigManager : ConfigManager() {
             workerHandler.removeCallbacks(mWriteRunner)
         }
         workerHandler.postDelayed(mWriteRunner, WRITE_DELAY)
+    }
+
+    private fun scheduleLastConnectedWriteLocked() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (workerHandler.hasCallbacks(mLastConnectedWriteRunner)) {
+                return
+            }
+        } else {
+            workerHandler.removeCallbacks(mLastConnectedWriteRunner)
+        }
+        workerHandler.postDelayed(mLastConnectedWriteRunner, LAST_CONNECTED_WRITE_DELAY)
     }
 
     private fun persistNowLocked() {
@@ -420,6 +456,9 @@ class ShizukuConfigManager : ConfigManager() {
     private fun removeLocked(uid: Int) {
         val entry = findLocked(uid) ?: return
         config.packages!!.remove(entry)
+        if (lastConnectedTimestamps.remove(uid) != null) {
+            scheduleLastConnectedWriteLocked()
+        }
         persistNowLocked()
     }
 
@@ -567,11 +606,51 @@ class ShizukuConfigManager : ConfigManager() {
             .create()
 
         private const val WRITE_DELAY = 1_000L
+        private const val LAST_CONNECTED_WRITE_DELAY = 30_000L
         private const val SHELL_UID = 2000
         private const val MODE_0600 = 0x180
 
         private val FILE = File("/data/user_de/0/com.android.shell/shizuku.json")
         private val ATOMIC_FILE = AtomicFile(FILE)
+        private val LAST_CONNECTED_FILE = File("/data/user_de/0/com.android.shell/shizuku_connections.json")
+        private val LAST_CONNECTED_ATOMIC_FILE = AtomicFile(LAST_CONNECTED_FILE)
+
+        @JvmStatic
+        internal fun toLastConnectedJson(entries: Map<Int, Long>): String {
+            val obj = JsonObject()
+            for ((uid, ts) in entries) {
+                if (ts > 0L) {
+                    obj.addProperty(uid.toString(), ts)
+                }
+            }
+            return obj.toString()
+        }
+
+        @JvmStatic
+        internal fun loadLastConnectedFrom(atomicFile: AtomicFile): Map<Int, Long> {
+            val stream: FileInputStream = try {
+                atomicFile.openRead()
+            } catch (_: FileNotFoundException) {
+                return emptyMap()
+            }
+            return try {
+                InputStreamReader(stream, StandardCharsets.UTF_8).use { reader ->
+                    val obj = JsonParser.parseReader(reader) as? JsonObject ?: return emptyMap()
+                    val result = HashMap<Int, Long>()
+                    for ((key, value) in obj.entrySet()) {
+                        val uid = key.toIntOrNull() ?: continue
+                        val ts = value.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong ?: continue
+                        if (ts > 0L) {
+                            result[uid] = ts
+                        }
+                    }
+                    result
+                }
+            } catch (tr: Throwable) {
+                ConfigManager.LOGGER.w(tr, "load last connected timestamps")
+                emptyMap()
+            }
+        }
 
         @JvmStatic
         internal fun parseReader(reader: Reader): ShizukuConfig {

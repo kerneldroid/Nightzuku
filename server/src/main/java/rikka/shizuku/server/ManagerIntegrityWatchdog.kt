@@ -50,6 +50,12 @@ internal class ManagerIntegrityWatchdog(
 
     @Volatile
     private var packageReconcileTask: ScheduledFuture<*>? = null
+    @Volatile
+    private var userServiceReconcileTask: ScheduledFuture<*>? = null
+    @Volatile
+    private var userServiceReconcileDelayMs: Long = USER_SERVICE_RECONCILE_MIN_MS
+    @Volatile
+    private var userServiceReconcileCallback: (() -> Unit)? = null
     private val managerAbsentRecheckPending = AtomicBoolean(false)
     private val verifiedCache = AtomicReference<VerifiedCacheEntry?>(null)
     @Volatile
@@ -269,6 +275,48 @@ internal class ManagerIntegrityWatchdog(
     }
 
     @Synchronized
+    internal fun startUserServiceReconciler(onReconcileUserServices: () -> Unit) {
+        userServiceReconcileCallback = onReconcileUserServices
+        userServiceReconcileDelayMs = USER_SERVICE_RECONCILE_MIN_MS
+        scheduleNextUserServiceReconcileLocked(USER_SERVICE_RECONCILE_MIN_MS)
+    }
+
+    @Synchronized
+    internal fun resetUserServiceBackoff() {
+        val callback = userServiceReconcileCallback ?: return
+        userServiceReconcileDelayMs = USER_SERVICE_RECONCILE_MIN_MS
+        scheduleNextUserServiceReconcileLocked(USER_SERVICE_RECONCILE_MIN_MS, callback)
+    }
+
+    @Synchronized
+    private fun scheduleNextUserServiceReconcileLocked(
+        delayMs: Long,
+        callback: (() -> Unit)? = userServiceReconcileCallback
+    ) {
+        if (callback == null || packageReconcilerExecutor.isShutdown) return
+        userServiceReconcileTask?.cancel(false)
+        userServiceReconcileTask = packageReconcilerExecutor.schedule(
+            {
+                try {
+                    callback()
+                } catch (t: Throwable) {
+                    Service.LOGGER.w(t, "UserService reconciliation cycle failed")
+                } finally {
+                    synchronized(this@ManagerIntegrityWatchdog) {
+                        val next = (userServiceReconcileDelayMs * 2L).coerceAtMost(USER_SERVICE_RECONCILE_MAX_MS)
+                        userServiceReconcileDelayMs = next
+                        if (userServiceReconcileCallback != null && !packageReconcilerExecutor.isShutdown) {
+                            scheduleNextUserServiceReconcileLocked(next)
+                        }
+                    }
+                }
+            },
+            delayMs,
+            TimeUnit.MILLISECONDS
+        )
+    }
+
+    @Synchronized
     internal fun applyNightDogState(
         enabled: Boolean,
         onActivityServiceRecovered: () -> Unit,
@@ -360,13 +408,18 @@ internal class ManagerIntegrityWatchdog(
         heartbeatRunnable = null
         packageReconcileTask?.cancel(true)
         packageReconcileTask = null
+        userServiceReconcileCallback = null
+        userServiceReconcileTask?.cancel(true)
+        userServiceReconcileTask = null
         packageReconcilerExecutor.shutdownNow()
         NightDog.stop()
     }
 
     companion object {
         internal const val HEARTBEAT_INTERVAL_MS = 5_000L
-        internal const val RECONCILE_INTERVAL_MS = 3_000L
+        internal const val RECONCILE_INTERVAL_MS = 15_000L
+        internal const val USER_SERVICE_RECONCILE_MIN_MS = 15_000L
+        internal const val USER_SERVICE_RECONCILE_MAX_MS = 300_000L
         internal const val MANAGER_ABSENT_GRACE_MS = 2_000L
         internal const val SIGNATURE_CACHE_TTL_MS = 10_000L
 

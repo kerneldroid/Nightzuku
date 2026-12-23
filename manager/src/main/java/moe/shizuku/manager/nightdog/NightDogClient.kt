@@ -82,6 +82,12 @@ object NightDogClient {
     private val _watchdogStatus = MutableStateFlow<ServerWatchdogStatus?>(null)
     val watchdogStatus: StateFlow<ServerWatchdogStatus?> = _watchdogStatus.asStateFlow()
 
+    private val _enabledState = MutableStateFlow(cachedEnabled())
+    val enabledState: StateFlow<Boolean> = _enabledState.asStateFlow()
+
+    @JvmStatic
+    fun isEnabledCached(): Boolean = cachedEnabled().also { _enabledState.value = it }
+
     @JvmStatic
     fun markIntentionalStop() {
         revive.cancel()
@@ -173,26 +179,36 @@ object NightDogClient {
 
         val binder = Shizuku.getBinder()
         if (binder == null || !binder.pingBinder()) {
+            _enabledState.value = cached
             return cached
         }
 
         if (pendingSync) {
-            if (!sendSetEnabledTransaction(binder, cached) || Shizuku.getBinder() !== binder) return cached
+            if (!sendSetEnabledTransaction(binder, cached) || Shizuku.getBinder() !== binder) {
+                _enabledState.value = cached
+                return cached
+            }
             prefs?.edit()?.putBoolean(KEY_NIGHTDOG_PENDING_SYNC, false)?.apply()
+            _enabledState.value = cached
             return cached
         }
 
-        val remoteEnabled = sendGetEnabledTransaction(binder) ?: return cached
+        val remoteEnabled = sendGetEnabledTransaction(binder) ?: run {
+            _enabledState.value = cached
+            return cached
+        }
         if (Shizuku.getBinder() !== binder) return cached
         prefs?.edit()
             ?.putBoolean(KEY_NIGHTDOG_ENABLED, remoteEnabled)
             ?.putBoolean(KEY_NIGHTDOG_PENDING_SYNC, false)
             ?.apply()
+        _enabledState.value = remoteEnabled
         return remoteEnabled
     }
 
     @Synchronized
     fun setEnabled(enabled: Boolean): Boolean {
+        _enabledState.value = enabled
         if (!enabled) {
             revive.cancel()
         } else if (Shizuku.pingBinder()) {

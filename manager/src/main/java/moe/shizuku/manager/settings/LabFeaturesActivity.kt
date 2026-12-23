@@ -43,7 +43,9 @@ import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButto
 import androidx.wear.compose.material3.Icon as WearIcon
 import androidx.wear.compose.material3.SwitchButton as WearSwitchButton
 import androidx.wear.compose.material3.Text as WearText
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.app.AppActivity
 import moe.shizuku.manager.nightdog.NightDogClient
@@ -68,19 +70,24 @@ class LabFeaturesActivity : AppActivity() {
 
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
-            var nightDogEnabled by remember { mutableStateOf(NightDogClient.isEnabled()) }
+            val nightDogEnabled by NightDogClient.enabledState.collectAsState()
             var showNightDogDialog by remember { mutableStateOf(false) }
 
             val watchdogStatus by NightDogClient.watchdogStatus.collectAsState()
 
             LaunchedEffect(Unit) {
-                NightDogClient.refreshWatchdogStatus()
+                withContext(Dispatchers.IO) {
+                    NightDogClient.isEnabled()
+                    NightDogClient.refreshWatchdogStatus()
+                }
             }
 
             DisposableEffect(Unit) {
                 val receivedListener = Shizuku.OnBinderReceivedListener {
-                    nightDogEnabled = NightDogClient.isEnabled()
-                    NightDogClient.refreshWatchdogStatus()
+                    scope.launch(Dispatchers.IO) {
+                        NightDogClient.isEnabled()
+                        NightDogClient.refreshWatchdogStatus()
+                    }
                 }
                 Shizuku.addBinderReceivedListener(receivedListener)
                 onDispose {
@@ -100,7 +107,9 @@ class LabFeaturesActivity : AppActivity() {
 
             fun refreshTelemetry() {
                 scope.launch {
-                    val status = NightDogClient.refreshWatchdogStatus()
+                    val status = withContext(Dispatchers.IO) {
+                        NightDogClient.refreshWatchdogStatus()
+                    }
                     val msg = if (status?.started == true) {
                         context.getString(
                             R.string.nightdog_status_active_summary,
@@ -111,6 +120,12 @@ class LabFeaturesActivity : AppActivity() {
                         context.getString(R.string.nightdog_status_inactive_summary)
                     }
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            fun setNightDogEnabledAsync(enabled: Boolean) {
+                scope.launch(Dispatchers.IO) {
+                    NightDogClient.setEnabled(enabled)
                 }
             }
 
@@ -140,8 +155,7 @@ class LabFeaturesActivity : AppActivity() {
                                         if (enabled) {
                                             showNightDogDialog = true
                                         } else {
-                                            NightDogClient.setEnabled(false)
-                                            nightDogEnabled = false
+                                            setNightDogEnabledAsync(false)
                                         }
                                     },
                                     modifier = Modifier
@@ -197,8 +211,7 @@ class LabFeaturesActivity : AppActivity() {
                                 WearAlertDialogDefaults.ConfirmButton(
                                     onClick = {
                                         showNightDogDialog = false
-                                        NightDogClient.setEnabled(true)
-                                        nightDogEnabled = true
+                                        setNightDogEnabledAsync(true)
                                     }
                                 )
                             },
@@ -229,8 +242,7 @@ class LabFeaturesActivity : AppActivity() {
                                         if (enabled) {
                                             showNightDogDialog = true
                                         } else {
-                                            NightDogClient.setEnabled(false)
-                                            nightDogEnabled = false
+                                            setNightDogEnabledAsync(false)
                                         }
                                     }
                                 )
@@ -256,8 +268,7 @@ class LabFeaturesActivity : AppActivity() {
                             confirmButton = {
                                 TextButton(onClick = {
                                     showNightDogDialog = false
-                                    NightDogClient.setEnabled(true)
-                                    nightDogEnabled = true
+                                    setNightDogEnabledAsync(true)
                                 }) {
                                     Text(stringResource(android.R.string.ok))
                                 }

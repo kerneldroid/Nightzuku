@@ -127,4 +127,23 @@ class ShizukuConfigTest {
         entry.expiresAt = System.currentTimeMillis() + 60_000L
         assertTrue("Active non-expired entry must report isAllowed() == true", entry.isAllowed())
     }
+
+    @Test
+    fun `lastConnectedAt sidecar round-trips valid entries and ignores invalid keys`() {
+        val tempFile = java.io.File.createTempFile("shizuku_conn_", ".json")
+        try {
+            val atomic = android.util.AtomicFile(tempFile)
+            val json = ShizukuConfigManager.toLastConnectedJson(
+                mapOf(10123 to 1_700_000_000_000L, 10456 to 0L, 10789 to 1_800_000_000_000L)
+            )
+            assertTrue(ShizukuConfigManager.writeJsonTo(atomic, json))
+            val loaded = ShizukuConfigManager.loadLastConnectedFrom(atomic)
+            assertEquals(
+                mapOf(10123 to 1_700_000_000_000L, 10789 to 1_800_000_000_000L),
+                loaded
+            )
+        } finally {
+            tempFile.delete()
+        }
+    }
 }

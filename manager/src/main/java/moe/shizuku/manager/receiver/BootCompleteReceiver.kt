@@ -8,8 +8,10 @@ import android.provider.Settings
 import android.util.Log
 import com.topjohnwu.superuser.Shell
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuSettings
@@ -85,7 +87,7 @@ class BootCompleteReceiver : BroadcastReceiver() {
 
     private fun rootStart(bootCount: Int) {
         val pending = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
+        receiverScope.launch {
             try {
                 if (!Shell.getShell().isRoot) {
                     Shell.getCachedShell()?.close()
@@ -107,5 +109,9 @@ class BootCompleteReceiver : BroadcastReceiver() {
 
     companion object {
         private val bootStartInFlight = AtomicBoolean(false)
+        private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+            Log.w(AppConstants.TAG, "Unhandled error in BootCompleteReceiver coroutine", throwable)
+        }
+        private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
     }
 }

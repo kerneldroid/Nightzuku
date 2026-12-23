@@ -24,6 +24,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ShizukuSettings.LaunchMethod
@@ -124,7 +126,11 @@ private fun PhoneSettingsRootScreen(
         state.securityPolicy.accessPaused -> stringResource(R.string.settings_security_status_paused)
         else -> stringResource(R.string.settings_security_status_active)
     }
-    val labStatus = if (NightDogClient.isEnabled()) {
+    val nightDogEnabled by NightDogClient.enabledState.collectAsState()
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { NightDogClient.isEnabled() }
+    }
+    val labStatus = if (nightDogEnabled) {
         "NightDog • ${stringResource(R.string.tv_state_on)}"
     } else {
         "NightDog • ${stringResource(R.string.tv_state_off)}"

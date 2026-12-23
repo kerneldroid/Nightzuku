@@ -252,7 +252,7 @@ internal class ManagerTransactionDispatcher(
                     putBoolean("oneTime", oneTime)
                     putLong("timerRemainingMs", timerRemainingMs)
                     putInt("capabilities", caps)
-                    putLong("lastConnectedAt", entry?.lastConnectedAt ?: 0L)
+                    putLong("lastConnectedAt", service.configManager.getLastConnectedAt(targetUid))
                     putIntArray("activePids", activePids)
                     putString("signerSha256", signer)
                 }

@@ -107,9 +107,8 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
 
         permissionCoordinator.restorePersistedAccessTimers()
 
-        // Package changes are handled by startPackageReconciler() every 3s. inotify
-        // (FileObserver) on /data/app is blocked by SELinux for uid 2000 (shell), so
-        // watching the APK directory only produced an AVC denial and no events.
+        // Package changes are reconciled on background daemon threads instead of FileObserver
+        // because SELinux blocks inotify on /data/app for uid 2000 (shell).
 
         BinderSender.register(this, nightEndpoint)
 
@@ -118,6 +117,7 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
         }
 
         integrityWatchdog.startPackageReconciler { reconcileManagerAndClients() }
+        integrityWatchdog.startUserServiceReconciler { userServiceManager.reconcileUserServicePackages() }
 
         BinderSender.dispatchTask {
             sendBinderToManager()
@@ -248,7 +248,9 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
             "addUserService",
             isTemporaryGrantActive(callingUid)
         )
-        return super.addUserService(conn, options)
+        return super.addUserService(conn, options).also {
+            integrityWatchdog.resetUserServiceBackoff()
+        }
     }
 
     override fun removeUserService(conn: IShizukuServiceConnection?, options: Bundle): Int {
@@ -309,7 +311,6 @@ class ShizukuService : Service<ShizukuUserServiceManager, ShizukuClientManager, 
 
     internal fun reconcileManagerAndClients() {
         verifyManagerSignature(allowGraceRetry = true, forceFresh = true)
-        userServiceManager.reconcileUserServicePackages()
         permissionCoordinator.reconcileRuntimePermissionRevocations()
         permissionCoordinator.reconcileExpiredAccessTimers()
     }

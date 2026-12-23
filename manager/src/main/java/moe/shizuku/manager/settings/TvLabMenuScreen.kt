@@ -25,7 +25,9 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 import androidx.tv.material3.Text as TvText
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.nightdog.NightDogClient
 import moe.shizuku.manager.ui.compose.TvActionButton
@@ -44,7 +46,7 @@ fun TvLabMenuScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var nightDogEnabled by remember { mutableStateOf(NightDogClient.isEnabled()) }
+    val nightDogEnabled by NightDogClient.enabledState.collectAsState()
     var showNightDogDialog by remember { mutableStateOf(false) }
 
     val nightDogFocusRequester = remember { FocusRequester() }
@@ -54,8 +56,11 @@ fun TvLabMenuScreen(
     val isWatchdogActive = watchdogStatus?.started == true
 
     LaunchedEffect(Unit) {
-        NightDogClient.refreshWatchdogStatus()
         runCatching { nightDogFocusRequester.requestFocus() }
+        withContext(Dispatchers.IO) {
+            NightDogClient.isEnabled()
+            NightDogClient.refreshWatchdogStatus()
+        }
     }
 
     LaunchedEffect(showNightDogDialog) {
@@ -70,8 +75,10 @@ fun TvLabMenuScreen(
 
     DisposableEffect(Unit) {
         val receivedListener = Shizuku.OnBinderReceivedListener {
-            nightDogEnabled = NightDogClient.isEnabled()
-            NightDogClient.refreshWatchdogStatus()
+            scope.launch(Dispatchers.IO) {
+                NightDogClient.isEnabled()
+                NightDogClient.refreshWatchdogStatus()
+            }
         }
         Shizuku.addBinderReceivedListener(receivedListener)
         onDispose {
@@ -115,8 +122,9 @@ fun TvLabMenuScreen(
                             lastDialogTrigger = nightDogFocusRequester
                             showNightDogDialog = true
                         } else {
-                            NightDogClient.setEnabled(false)
-                            nightDogEnabled = false
+                            scope.launch(Dispatchers.IO) {
+                                NightDogClient.setEnabled(false)
+                            }
                         }
                     }
                 )
@@ -129,7 +137,9 @@ fun TvLabMenuScreen(
                     icon = R.drawable.ic_server_restart,
                     onClick = {
                         scope.launch {
-                            val status = NightDogClient.refreshWatchdogStatus()
+                            val status = withContext(Dispatchers.IO) {
+                                NightDogClient.refreshWatchdogStatus()
+                            }
                             val msg = if (status?.started == true) {
                                 context.getString(
                                     R.string.nightdog_status_active_summary,
@@ -158,8 +168,9 @@ fun TvLabMenuScreen(
                 TvActionButton(
                     onClick = {
                         showNightDogDialog = false
-                        nightDogEnabled = true
-                        NightDogClient.setEnabled(true)
+                        scope.launch(Dispatchers.IO) {
+                            NightDogClient.setEnabled(true)
+                        }
                     },
                     modifier = Modifier.focusRequester(confirmFocusRequester)
                 ) {
