@@ -130,10 +130,6 @@
     <string name="terminal_tutorial_2_description">For example, if you want to use Nightzuku in %1$s, you should replace %2$s with %3$s (%4$s is the package name of %1$s).</string>
     <string name="terminal_tutorial_3">Finally, move the files to somewhere where your terminal app can access, you will be able to use %1$s to run commands through Nightzuku.</string>
     <string name="terminal_tutorial_3_description">Some tips: grant execute permission to %1$s and add it to %2$s, you will able to use %1$s directly.</string>
-    <string name="rish_description"><![CDATA[
-With %1$s, in any terminal app, you can connect to and interact with the shell runs by Nightzuku.
-<p>About the detailed usage %1$s, tap to view the document.
-    ]]></string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
@@ -474,7 +470,6 @@ With %1$s, in any terminal app, you can connect to and interact with the shell r
     <string name="device_start_root">Start with root</string>
     <string name="device_restart_root">Restart with root</string>
     <string name="device_apps">Apps</string>
-    <string name="device_terminal">Terminal</string>
     <string name="device_running">Running</string>
     <string name="device_stopped">Stopped</string>
     <string name="device_start_wireless">Start via Wi-Fi</string>

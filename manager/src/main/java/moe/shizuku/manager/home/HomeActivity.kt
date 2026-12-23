@@ -147,7 +147,10 @@ abstract class HomeActivity : AppActivity() {
                         onManageApps = { startActivity(Intent(this@HomeActivity, ApplicationManagementActivity::class.java)) },
                         onTerminal = { startActivity(Intent(this@HomeActivity, ShellTutorialActivity::class.java)) },
                         onStartRoot = {
-                            if (EnvironmentUtils.isRooted() && canUseWirelessAdb()) {
+                            if (!EnvironmentUtils.isTV(this@HomeActivity) &&
+                                !EnvironmentUtils.isWatch(this@HomeActivity) &&
+                                EnvironmentUtils.isRooted() && canUseWirelessAdb()
+                            ) {
                                 showStartMethodDialog = true
                             } else {
                                 startRoot()

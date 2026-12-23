@@ -164,7 +164,6 @@ internal fun HomeScreen(
                 onAbout = onAbout,
                 onStop = onStop,
                 onManageApps = onManageApps,
-                onTerminal = onTerminal,
                 onStartRoot = onStartRoot,
                 onStartWirelessAdb = onStartWirelessAdb,
                 onPairWirelessAdb = onPairWirelessAdb,
@@ -172,7 +171,6 @@ internal fun HomeScreen(
                 onShowAdbCommand = onShowAdbCommand,
                 onOpenAdbHelp = onOpenAdbHelp,
                 onOpenAdbPermissionHelp = onOpenAdbPermissionHelp,
-                onLearnMore = onLearnMore,
                 onCopyDiagnostics = onCopyDiagnostics,
                 onOpenAppInfo = onOpenAppInfo,
                 onRequestLocalNetworkPermission = onRequestLocalNetworkPermission
@@ -199,7 +197,6 @@ internal fun HomeScreen(
                 onShowAdbCommand = onShowAdbCommand,
                 onOpenAdbHelp = onOpenAdbHelp,
                 onOpenAdbPermissionHelp = onOpenAdbPermissionHelp,
-                onLearnMore = onLearnMore,
                 onCopyDiagnostics = onCopyDiagnostics,
                 onOpenAppInfo = onOpenAppInfo,
                 onRequestLocalNetworkPermission = onRequestLocalNetworkPermission

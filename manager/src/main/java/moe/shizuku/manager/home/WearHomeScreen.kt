@@ -68,7 +68,6 @@ internal fun WearHomeScreen(
     onAbout: () -> Unit,
     onStop: () -> Unit,
     onManageApps: () -> Unit,
-    onTerminal: () -> Unit,
     onStartRoot: () -> Unit,
     onStartWirelessAdb: () -> Unit,
     onPairWirelessAdb: () -> Unit,
@@ -76,7 +75,6 @@ internal fun WearHomeScreen(
     onShowAdbCommand: () -> Unit,
     onOpenAdbHelp: () -> Unit,
     onOpenAdbPermissionHelp: () -> Unit,
-    onLearnMore: () -> Unit,
     onCopyDiagnostics: (String) -> Unit,
     onOpenAppInfo: () -> Unit,
     onRequestLocalNetworkPermission: () -> Unit
@@ -105,7 +103,6 @@ internal fun WearHomeScreen(
                 }
                 add(WatchAction(R.string.home_diagnostics_copy, R.drawable.ic_content_copy_24, click = copyReport))
                 add(WatchAction(R.string.device_system_settings, R.drawable.ic_outline_open_in_new_24, click = onOpenAppInfo))
-                add(WatchAction(R.string.home_learn_more_title, R.drawable.ic_learn_more_24dp, click = onLearnMore))
                 add(WatchAction(R.string.device_about, R.drawable.ic_outline_info_24, click = onAbout))
             } else {
                 if (!offline.active && running) {
@@ -113,7 +110,6 @@ internal fun WearHomeScreen(
                         add(WatchAction(R.string.device_apps, R.drawable.ic_system_icon,
                             pluralStringResource(R.plurals.home_app_management_authorized_apps_count, grantedCount, grantedCount),
                             primary = true, click = onManageApps))
-                        add(WatchAction(R.string.device_terminal, R.drawable.ic_terminal_24, click = onTerminal))
                     } else {
                         add(WatchAction(R.string.app_management_dialog_adb_is_limited_title, R.drawable.ic_warning_24,
                             stringResource(R.string.home_adb_button_view_help), primary = true, click = onOpenAdbPermissionHelp))

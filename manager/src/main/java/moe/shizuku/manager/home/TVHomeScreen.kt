@@ -15,11 +15,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -55,7 +52,6 @@ import moe.shizuku.manager.model.ServiceStatus
 import moe.shizuku.manager.session.SessionPhase
 import moe.shizuku.manager.ui.compose.ShizukuIcon
 import moe.shizuku.manager.ui.compose.TvActionButton
-import moe.shizuku.manager.ui.compose.TvActionCard
 import moe.shizuku.manager.ui.compose.TvMenuButton
 import moe.shizuku.manager.ui.compose.TvSecondaryButton
 import moe.shizuku.manager.ui.compose.TvSettingsClickRow
@@ -85,7 +81,6 @@ internal fun TVHomeScreen(
     onShowAdbCommand: () -> Unit,
     onOpenAdbHelp: () -> Unit,
     onOpenAdbPermissionHelp: () -> Unit,
-    onLearnMore: () -> Unit,
     onCopyDiagnostics: (String) -> Unit,
     onOpenAppInfo: () -> Unit,
     onRequestLocalNetworkPermission: () -> Unit
@@ -96,6 +91,9 @@ internal fun TVHomeScreen(
     val offline by OfflineRestart.state.collectAsState()
     val adbPermission = status.permission
     val canUseWirelessAdb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || EnvironmentUtils.getAdbTcpPort() > 0
+    val showStartSection = isPrimaryUser && !offline.active
+    val rootRestart = running && status.uid == 0
+    val showWireless = showStartSection && canUseWirelessAdb && (!running || rootRestart || !adbPermission)
     val copyReport = rememberReportCopy(status, grantedCount, localNetworkPermissionState, onCopyDiagnostics)
     val lazyListState = rememberLazyListState()
     val initialFocusRequester = remember { FocusRequester() }
@@ -105,7 +103,7 @@ internal fun TVHomeScreen(
     val focusPlan = tvHomeFocusPlan(
         running = running,
         adbPermission = adbPermission,
-        showStartSection = isPrimaryUser && !offline.active,
+        showStartSection = showStartSection,
         rooted = isRooted,
         wirelessAvailable = canUseWirelessAdb,
         canResume = SessionAction.RESUME in sessionActions
@@ -196,34 +194,15 @@ internal fun TVHomeScreen(
 
             if (running && adbPermission) {
                 item(key = "apps") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Max),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        TvQuickActionCard(
-                            icon = R.drawable.ic_system_icon,
-                            title = stringResource(R.string.home_app_management_title),
-                            body = pluralStringResource(
-                                R.plurals.home_app_management_authorized_apps_count, grantedCount, grantedCount
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .then(focusModifier(TvHomeFocusTarget.MANAGE_APPS)),
-                            onClick = onManageApps
-                        )
-                        TvQuickActionCard(
-                            icon = R.drawable.ic_terminal_24,
-                            title = stringResource(R.string.home_terminal_title),
-                            body = stringResource(R.string.home_terminal_description),
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            onClick = onTerminal
-                        )
-                    }
+                    TvSettingsClickRow(
+                        icon = R.drawable.ic_system_icon,
+                        title = stringResource(R.string.home_app_management_title),
+                        summary = pluralStringResource(
+                            R.plurals.home_app_management_authorized_apps_count, grantedCount, grantedCount
+                        ),
+                        modifier = focusModifier(TvHomeFocusTarget.MANAGE_APPS),
+                        onClick = onManageApps
+                    )
                 }
             }
 
@@ -245,9 +224,8 @@ internal fun TVHomeScreen(
                 }
             }
 
-            if (isPrimaryUser && !offline.active) {
-                val rootRestart = running && status.uid == 0
-                if (isRooted) {
+            if (showStartSection) {
+                if (isRooted || rootRestart) {
                     item {
                         TvRootCard(
                             restart = rootRestart,
@@ -256,7 +234,7 @@ internal fun TVHomeScreen(
                         )
                     }
                 }
-                if (canUseWirelessAdb) {
+                if (showWireless) {
                     item {
                         TvWirelessAdbCard(
                             onStartWirelessAdb = onStartWirelessAdb,
@@ -266,24 +244,18 @@ internal fun TVHomeScreen(
                         )
                     }
                 }
-                item {
-                    TvAdbCommandCard(
-                        onShowAdbCommand = onShowAdbCommand,
-                        onOpenAdbHelp = onOpenAdbHelp,
-                        primaryButtonModifier = focusModifier(TvHomeFocusTarget.ADB_COMMAND)
-                    )
-                }
-                if (!isRooted) {
+                if (!running || !adbPermission) {
                     item {
-                        TvRootCard(
-                            restart = rootRestart,
-                            onStartRoot = onStartRoot
+                        TvAdbCommandCard(
+                            onShowAdbCommand = onShowAdbCommand,
+                            onOpenAdbHelp = onOpenAdbHelp,
+                            primaryButtonModifier = focusModifier(TvHomeFocusTarget.ADB_COMMAND)
                         )
                     }
                 }
             }
 
-            if (localNetworkPermissionState.required && !localNetworkPermissionState.granted) {
+            if (showWireless && localNetworkPermissionState.required && !localNetworkPermissionState.granted) {
                 item {
                     TvStaticInfoCard(
                         icon = R.drawable.ic_warning_24,
@@ -309,13 +281,14 @@ internal fun TVHomeScreen(
                 )
             }
 
-            item {
-                TvSimpleActionCard(
-                    icon = R.drawable.ic_learn_more_24dp,
-                    title = stringResource(R.string.home_learn_more_title),
-                    body = stringResource(R.string.home_learn_more_description),
-                    onClick = onLearnMore
-                )
+            if (running && adbPermission && !offline.active) {
+                item(key = "terminal") {
+                    TvSettingsClickRow(
+                        title = stringResource(R.string.home_terminal_title),
+                        icon = R.drawable.ic_terminal_24,
+                        onClick = onTerminal
+                    )
+                }
             }
         }
     }
@@ -407,64 +380,6 @@ private fun TvStatusBanner(status: ServiceStatus) {
 }
 
 @Composable
-private fun TvQuickActionCard(
-    @DrawableRes icon: Int,
-    title: String,
-    body: String,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    onClick: () -> Unit
-) {
-    TvActionCard(
-        onClick = onClick,
-        modifier = modifier,
-        enabled = enabled,
-        shape = TvShapes.Card
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(TvShapes.IconBox)
-                    .background(TvMaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)),
-                contentAlignment = Alignment.Center
-            ) {
-                ShizukuIcon(
-                    icon = icon,
-                    tint = TvMaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                TvText(
-                    text = title,
-                    style = TvMaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                TvText(
-                    text = body,
-                    style = TvMaterialTheme.typography.bodySmall,
-                    color = TvMaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun TvRootCard(
     restart: Boolean,
     onStartRoot: () -> Unit,
@@ -544,29 +459,6 @@ private fun TvAdbCommandCard(
                 TvText(stringResource(R.string.home_adb_button_view_help))
             }
         }
-    }
-}
-
-@Composable
-private fun TvSimpleActionCard(
-    @DrawableRes icon: Int,
-    title: String,
-    body: String,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    onClick: () -> Unit
-) {
-    TvActionCard(
-        onClick = onClick,
-        modifier = modifier,
-        enabled = enabled
-    ) {
-        TvHomeCardBody(
-            icon = icon,
-            title = title,
-            body = body,
-            danger = false
-        )
     }
 }
 

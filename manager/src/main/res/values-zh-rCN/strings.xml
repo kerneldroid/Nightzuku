@@ -118,7 +118,6 @@
     <string name="terminal_tutorial_2_description">例如，如果您想在 %1$s 中使用 Nightzuku，应将 %2$s 替换为 %3$s（%4$s 是 %1$s 的包名）。</string>
     <string name="terminal_tutorial_3">最后，将文件移动到终端应用可访问的位置，即可使用 %1$s 通过 Nightzuku 执行命令。</string>
     <string name="terminal_tutorial_3_description">提示：为 %1$s 授予可执行权限并将其加入 %2$s，即可直接调用 %1$s。</string>
-    <string name="rish_description"><![CDATA[\n借助 %1$s，您可以在任意终端应用中连接并交互式使用由 Nightzuku 运行的 shell。\n<p>点按可查看 %1$s 的详细用法文档。\n    ]]></string>
     <string name="settings_black_night_theme">纯黑夜间主题</string>
     <string name="settings_black_night_theme_summary">启用深色模式时使用纯黑背景</string>
     <string name="settings_translation_contributors">翻译贡献者</string>
@@ -432,7 +431,6 @@
     <string name="device_start_root">使用 root 启动</string>
     <string name="device_restart_root">使用 root 重启</string>
     <string name="device_apps">应用</string>
-    <string name="device_terminal">终端</string>
     <string name="device_running">运行中</string>
     <string name="device_stopped">已停止</string>
     <string name="device_start_wireless">通过 Wi-Fi 启动</string>

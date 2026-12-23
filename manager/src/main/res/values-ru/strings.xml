@@ -122,10 +122,6 @@
     <string name="terminal_tutorial_2_description">Например, чтобы использовать Nightzuku в %1$s, замените %2$s на %3$s (%4$s — имя пакета %1$s).</string>
     <string name="terminal_tutorial_3">Переместите файлы в место, доступное терминальной программе. Вы сможете использовать %1$s для запуска команд через Nightzuku.</string>
     <string name="terminal_tutorial_3_description">Советы: предоставьте права на выполнение %1$s и добавьте его в %2$s — тогда %1$s можно будет запускать напрямую.</string>
-    <string name="rish_description"><![CDATA[
-С помощью %1$s в любом терминале можно подключиться к оболочке, запущенной Nightzuku.
-<p>Подробнее об использовании %1$s — нажмите для просмотра документации.
-    ]]></string>
 
     <!-- Settings -->
     <string name="settings_title">Настройки</string>
@@ -469,7 +465,6 @@
     <string name="device_start_root">Запустить через root</string>
     <string name="device_restart_root">Перезапустить через root</string>
     <string name="device_apps">Приложения</string>
-    <string name="device_terminal">Терминал</string>
     <string name="device_running">Работает</string>
     <string name="device_stopped">Остановлено</string>
     <string name="device_start_wireless">Запустить по Wi-Fi</string>
