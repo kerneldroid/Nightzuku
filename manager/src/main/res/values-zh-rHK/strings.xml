@@ -366,7 +366,6 @@
     <string name="tv_state_on">開</string>
     <string name="tv_state_off">關</string>
     <string name="tv_app_authorized">已授權</string>
-    <string name="tv_app_denied">已拒絕</string>
     <string name="settings_automation">自動化與 Intent</string>
     <string name="settings_category_automation_summary">Provider、HMAC Intent 與範圍權杖金鑰</string>
     <string name="settings_automation_root_on">已開啟 • %1$d 組金鑰</string>
@@ -429,6 +428,15 @@
     <string name="offline_until">可用至 %1$s</string>
 
     <!-- TV and Wear OS -->
+    <string name="device_start_root">使用 root 啟動</string>
+    <string name="device_restart_root">使用 root 重新啟動</string>
+    <string name="device_apps">應用程式</string>
+    <string name="device_terminal">終端機</string>
+    <string name="device_running">執行中</string>
+    <string name="device_stopped">已停止</string>
+    <string name="device_start_wireless">透過 Wi-Fi 啟動</string>
     <string name="device_automation_enabled">啟用自動化</string>
     <string name="device_display_language">外觀和語言</string>
+    <string name="device_system_settings">系統應用程式設定</string>
+    <string name="device_about">關於 Nightzuku</string>
 </resources>

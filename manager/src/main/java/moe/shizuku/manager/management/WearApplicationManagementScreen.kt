@@ -14,7 +14,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
-import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.SwitchButton as WearSwitchButton
@@ -31,7 +30,7 @@ fun WearApplicationManagementScreen(
     onToggle: (AppRow) -> Unit
 ) {
     val transformationSpec = rememberTransformationSpec()
-    val grantedCount = apps.count { it.granted }
+    val grantedCount = androidx.compose.runtime.remember(apps) { apps.count { it.granted } }
 
     WearScreenScaffold { state, contentPadding ->
         TransformingLazyColumn(
@@ -43,7 +42,7 @@ fun WearApplicationManagementScreen(
             item {
                 WearScreenTitle(
                     icon = Icons.Rounded.Apps,
-                    title = stringResource(R.string.home_app_management_title),
+                    title = stringResource(R.string.device_apps) + " · $grantedCount/${apps.size}",
                     modifier = Modifier.transformedHeight(this, transformationSpec),
                     transformation = SurfaceTransformation(transformationSpec)
                 )
@@ -62,15 +61,6 @@ fun WearApplicationManagementScreen(
                     )
                 }
             } else {
-                item {
-                    ListHeader(
-                        modifier = Modifier.transformedHeight(this, transformationSpec),
-                        transformation = SurfaceTransformation(transformationSpec)
-                    ) {
-                        WearText("$grantedCount / ${apps.size}")
-                    }
-                }
-
                 items(apps, key = { it.key }) { app ->
                     WearSwitchButton(
                         checked = app.granted,
@@ -82,14 +72,14 @@ fun WearApplicationManagementScreen(
                         label = {
                             WearText(
                                 text = app.title,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
                         secondaryLabel = {
                             WearText(
-                                text = app.packageName,
-                                maxLines = 1,
+                                text = deviceAppSummary(app),
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }

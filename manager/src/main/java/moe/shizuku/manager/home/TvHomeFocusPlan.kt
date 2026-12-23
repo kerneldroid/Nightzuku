@@ -26,6 +26,6 @@ internal fun tvHomeFocusPlan(
         wirelessAvailable -> TvHomeFocusTarget.WIRELESS_START
         else -> TvHomeFocusTarget.ADB_COMMAND
     }
-    // Status banner, optional (disabled) quick actions, then the start section header.
-    return TvHomeFocusPlan(target, itemIndex = if (adbPermission) 3 else 2)
+    // When stopped, the first available action follows the status banner.
+    return TvHomeFocusPlan(target, itemIndex = 1)
 }

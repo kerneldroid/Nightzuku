@@ -174,6 +174,7 @@ internal fun HomeScreen(
                 onOpenAdbPermissionHelp = onOpenAdbPermissionHelp,
                 onLearnMore = onLearnMore,
                 onCopyDiagnostics = onCopyDiagnostics,
+                onOpenAppInfo = onOpenAppInfo,
                 onRequestLocalNetworkPermission = onRequestLocalNetworkPermission
             )
         }
@@ -200,6 +201,7 @@ internal fun HomeScreen(
                 onOpenAdbPermissionHelp = onOpenAdbPermissionHelp,
                 onLearnMore = onLearnMore,
                 onCopyDiagnostics = onCopyDiagnostics,
+                onOpenAppInfo = onOpenAppInfo,
                 onRequestLocalNetworkPermission = onRequestLocalNetworkPermission
             )
         }
@@ -1197,6 +1199,32 @@ internal fun buildServiceSummary(context: android.content.Context, status: Servi
         context.getString(R.string.home_status_service_version, user, version)
     }
     return htmlToPlainText(raw)
+}
+
+// Only generate the full report on explicit request. Repeated D-pad presses share one job.
+@Composable
+internal fun rememberReportCopy(
+    status: ServiceStatus,
+    grantedCount: Int,
+    network: LocalNetworkPermissionState,
+    copy: (String) -> Unit
+): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    return {
+        if (!busy) {
+            busy = true
+            scope.launch {
+                try {
+                    val report = withContext(Dispatchers.IO) { buildDiagnostics(context, status, grantedCount, network) }
+                    copy(report)
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
 }
 
 @androidx.annotation.WorkerThread

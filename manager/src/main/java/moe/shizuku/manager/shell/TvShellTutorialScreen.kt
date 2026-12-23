@@ -35,7 +35,6 @@ import moe.shizuku.manager.ui.compose.TvActionButton
 import moe.shizuku.manager.ui.compose.TvActionCard
 import moe.shizuku.manager.ui.compose.TvBackButton
 import moe.shizuku.manager.ui.compose.TvMenuButton
-import moe.shizuku.manager.ui.compose.TvSectionHeader
 import moe.shizuku.manager.ui.compose.TvShapes
 import moe.shizuku.manager.ui.compose.TvStaticCard
 import moe.shizuku.manager.ui.compose.TvTwoPaneLayout
@@ -74,9 +73,6 @@ fun TvShellTutorialScreen(
             contentPadding = PaddingValues(start = 28.dp, top = 28.dp, end = 48.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                TvSectionHeader(text = stringResource(R.string.home_terminal_title))
-            }
             item {
                 TvTutorialStepCard(
                     number = 1,

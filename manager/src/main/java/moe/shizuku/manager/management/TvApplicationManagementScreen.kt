@@ -22,6 +22,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -39,10 +44,8 @@ import moe.shizuku.manager.ui.compose.ShizukuIcon
 import moe.shizuku.manager.ui.compose.TvActionCard
 import moe.shizuku.manager.ui.compose.TvBackButton
 import moe.shizuku.manager.ui.compose.TvMenuButton
-import moe.shizuku.manager.ui.compose.TvSectionHeader
 import moe.shizuku.manager.ui.compose.TvShapes
 import moe.shizuku.manager.ui.compose.TvStaticCard
-import moe.shizuku.manager.ui.compose.TvStatusTag
 import moe.shizuku.manager.ui.compose.TvTwoPaneLayout
 
 @Composable
@@ -139,22 +142,6 @@ internal fun TvApplicationManagementScreen(
                 contentPadding = PaddingValues(start = 28.dp, top = 28.dp, end = 48.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        TvSectionHeader(text = stringResource(R.string.home_app_management_title))
-                        TvStatusTag(
-                            label = "$authorizedCount / ${apps.size}",
-                            accent = authorizedCount > 0
-                        )
-                    }
-                }
-
                 itemsIndexed(
                     items = apps,
                     key = { _, row -> row.key }
@@ -185,7 +172,10 @@ private fun TvAppRow(
     val granted = app.granted
     TvActionCard(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.semantics {
+            role = Role.Switch
+            toggleableState = ToggleableState(granted)
+        },
         selected = granted,
         shape = TvShapes.ListItem
     ) {
@@ -209,33 +199,22 @@ private fun TvAppRow(
                     text = app.title,
                     style = TvMaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 TvText(
-                    text = app.packageName,
+                    text = deviceAppSummary(app),
                     style = TvMaterialTheme.typography.bodySmall,
                     color = TvMaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TvStatusTag(
-                    label = stringResource(
-                        if (granted) R.string.tv_app_authorized else R.string.tv_app_denied
-                    ),
-                    accent = granted
-                )
-                TvSwitch(
-                    checked = granted,
-                    onCheckedChange = null,
-                    modifier = Modifier.focusProperties { canFocus = false }
-                )
-            }
+            TvSwitch(
+                checked = granted,
+                onCheckedChange = null,
+                modifier = Modifier.focusProperties { canFocus = false }
+            )
         }
     }
 }

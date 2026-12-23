@@ -403,7 +403,6 @@
     <string name="tv_state_on">УВІМК</string>
     <string name="tv_state_off">ВИМК</string>
     <string name="tv_app_authorized">Дозволено</string>
-    <string name="tv_app_denied">Заборонено</string>
     <string name="settings_automation">Автоматизація та Intents</string>
     <string name="settings_category_automation_summary">Провайдер, HMAC-інтенти та обмежені ключі</string>
     <string name="settings_automation_root_on">УВІМК • %1$d ключів</string>
@@ -466,6 +465,15 @@
     <string name="offline_until">Доступно до %1$s</string>
 
     <!-- TV and Wear OS -->
+    <string name="device_start_root">Запустити через root</string>
+    <string name="device_restart_root">Перезапустити через root</string>
+    <string name="device_apps">Застосунки</string>
+    <string name="device_terminal">Термінал</string>
+    <string name="device_running">Працює</string>
+    <string name="device_stopped">Зупинено</string>
+    <string name="device_start_wireless">Запустити через Wi-Fi</string>
     <string name="device_automation_enabled">Увімкнути автоматизацію</string>
     <string name="device_display_language">Оформлення й мова</string>
+    <string name="device_system_settings">Відкрити в системі</string>
+    <string name="device_about">Про Nightzuku</string>
 </resources>

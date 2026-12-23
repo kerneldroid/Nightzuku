@@ -31,7 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,10 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 import androidx.tv.material3.Text as TvText
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import moe.shizuku.manager.BuildConfig
-import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
 import moe.shizuku.manager.model.ServiceStatus
 import moe.shizuku.manager.session.SessionPhase
@@ -60,13 +58,11 @@ import moe.shizuku.manager.ui.compose.TvActionButton
 import moe.shizuku.manager.ui.compose.TvActionCard
 import moe.shizuku.manager.ui.compose.TvMenuButton
 import moe.shizuku.manager.ui.compose.TvSecondaryButton
-import moe.shizuku.manager.ui.compose.TvSectionHeader
+import moe.shizuku.manager.ui.compose.TvSettingsClickRow
 import moe.shizuku.manager.ui.compose.TvShapes
 import moe.shizuku.manager.ui.compose.TvStaticCard
-import moe.shizuku.manager.ui.compose.TvStatusTag
 import moe.shizuku.manager.ui.compose.TvTwoPaneLayout
 import moe.shizuku.manager.utils.EnvironmentUtils
-import moe.shizuku.manager.utils.SmartLogManager
 import rikka.lifecycle.Resource
 
 @Composable
@@ -91,30 +87,16 @@ internal fun TVHomeScreen(
     onOpenAdbPermissionHelp: () -> Unit,
     onLearnMore: () -> Unit,
     onCopyDiagnostics: (String) -> Unit,
+    onOpenAppInfo: () -> Unit,
     onRequestLocalNetworkPermission: () -> Unit
 ) {
-    val context = LocalContext.current
     val status = serviceResource?.data ?: ServiceStatus()
     val grantedCount = grantedResource?.data ?: 0
     val running = status.isRunning
     val offline by OfflineRestart.state.collectAsState()
     val adbPermission = status.permission
     val canUseWirelessAdb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || EnvironmentUtils.getAdbTcpPort() > 0
-    val smartLogState by SmartLogManager.uiState.collectAsState()
-    val diagnosticsSummary = remember(status, grantedCount, localNetworkPermissionState, smartLogState) {
-        buildDiagnosticsCardSummary(context, status, grantedCount, localNetworkPermissionState, smartLogState)
-    }
-    val diagnostics by produceState(
-        initialValue = diagnosticsSummary,
-        key1 = status,
-        key2 = grantedCount,
-        key3 = Triple(localNetworkPermissionState, smartLogState, context)
-    ) {
-        value = withContext(Dispatchers.IO) {
-            buildDiagnostics(context, status, grantedCount, localNetworkPermissionState)
-        }
-    }
-
+    val copyReport = rememberReportCopy(status, grantedCount, localNetworkPermissionState, onCopyDiagnostics)
     val lazyListState = rememberLazyListState()
     val initialFocusRequester = remember { FocusRequester() }
     val refreshFocusRequester = remember { FocusRequester() }
@@ -156,16 +138,9 @@ internal fun TVHomeScreen(
         TvMaterialTheme.colorScheme.error
     }
     val shortVersion = BuildConfig.VERSION_NAME.substringBefore(".r")
-    val sidebarSubtitle = if (running) {
-        val mode = if (status.uid == 0) "Root" else "ADB"
-        "$mode · $shortVersion"
-    } else {
-        shortVersion
-    }
-
     TvTwoPaneLayout(
         title = stringResource(R.string.app_name),
-        subtitle = sidebarSubtitle,
+        subtitle = "Android ${Build.VERSION.RELEASE} · v$shortVersion",
         headerIcon = R.drawable.ic_monochrome,
         headerIconSize = 54.dp,
         statusAccentColor = statusAccent,
@@ -182,8 +157,13 @@ internal fun TVHomeScreen(
                 onClick = onSettings
             )
             TvMenuButton(
+                icon = R.drawable.ic_outline_open_in_new_24,
+                label = R.string.device_system_settings,
+                onClick = onOpenAppInfo
+            )
+            TvMenuButton(
                 icon = R.drawable.ic_outline_info_24,
-                label = R.string.action_about,
+                label = R.string.device_about,
                 onClick = onAbout
             )
             sessionActions.forEach { action ->
@@ -208,17 +188,14 @@ internal fun TVHomeScreen(
             state = lazyListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 28.dp, top = 28.dp, end = 48.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item {
-                TvStatusBanner(
-                    status = status,
-                    grantedCount = grantedCount
-                )
+            item(key = "status") {
+                TvStatusBanner(status)
             }
 
-            if (adbPermission) {
-                item {
+            if (running && adbPermission) {
+                item(key = "apps") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -227,21 +204,10 @@ internal fun TVHomeScreen(
                     ) {
                         TvQuickActionCard(
                             icon = R.drawable.ic_system_icon,
-                            title = if (running) {
-                                context.resources.getQuantityString(
-                                    R.plurals.home_app_management_authorized_apps_count,
-                                    grantedCount,
-                                    grantedCount
-                                )
-                            } else {
-                                stringResource(R.string.home_app_management_title)
-                            },
-                            body = if (running) {
-                                stringResource(R.string.home_app_management_view_authorized_apps)
-                            } else {
-                                stringResource(R.string.home_status_service_not_running, stringResource(R.string.app_name))
-                            },
-                            enabled = running,
+                            title = stringResource(R.string.home_app_management_title),
+                            body = pluralStringResource(
+                                R.plurals.home_app_management_authorized_apps_count, grantedCount, grantedCount
+                            ),
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -251,12 +217,7 @@ internal fun TVHomeScreen(
                         TvQuickActionCard(
                             icon = R.drawable.ic_terminal_24,
                             title = stringResource(R.string.home_terminal_title),
-                            body = if (running) {
-                                stringResource(R.string.home_terminal_description)
-                            } else {
-                                stringResource(R.string.home_status_service_not_running, stringResource(R.string.app_name))
-                            },
-                            enabled = running,
+                            body = stringResource(R.string.home_terminal_description),
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
@@ -285,9 +246,6 @@ internal fun TVHomeScreen(
             }
 
             if (isPrimaryUser && !offline.active) {
-                item {
-                    TvSectionHeader(text = stringResource(R.string.home_adb_title))
-                }
                 val rootRestart = running && status.uid == 0
                 if (isRooted) {
                     item {
@@ -343,14 +301,11 @@ internal fun TVHomeScreen(
                 }
             }
 
-            item {
-                TvSectionHeader(text = stringResource(R.string.home_diagnostics_title))
-            }
-
-            item {
-                TvDiagnosticsCard(
-                    diagnostics = diagnostics,
-                    onCopyDiagnostics = { onCopyDiagnostics(diagnostics) }
+            item(key = "diagnostics") {
+                TvSettingsClickRow(
+                    title = stringResource(R.string.home_diagnostics_copy),
+                    icon = R.drawable.ic_content_copy_24,
+                    onClick = copyReport
                 )
             }
 
@@ -367,10 +322,7 @@ internal fun TVHomeScreen(
 }
 
 @Composable
-private fun TvStatusBanner(
-    status: ServiceStatus,
-    grantedCount: Int
-) {
+private fun TvStatusBanner(status: ServiceStatus) {
     val context = LocalContext.current
     val running = status.isRunning
     val offline by OfflineRestart.state.collectAsState()
@@ -385,7 +337,9 @@ private fun TvStatusBanner(
         SessionPhase.STANDBY -> offline.standbyLabel()
         SessionPhase.STARTING, SessionPhase.STOPPING -> stringResource(R.string.offline_title)
         SessionPhase.FAILED, SessionPhase.EXPIRED -> stringResource(checkNotNull(offline.message))
-        else -> remember(status, running) { buildServiceSummary(context, status) }
+        else -> remember(status, running) {
+            if (running) "${buildServiceSummary(context, status)} · UID ${status.uid}" else ""
+        }
     }
 
     TvStaticCard(
@@ -396,7 +350,7 @@ private fun TvStatusBanner(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -446,19 +400,6 @@ private fun TvStatusBanner(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (running) {
-                        val modeLabel = if (status.uid == 0) "UID 0 · Root" else "UID ${status.uid} · ADB"
-                        TvStatusTag(label = modeLabel, accent = true)
-                        TvStatusTag(label = "Apps: $grantedCount")
-                        TvStatusTag(label = "Android ${Build.VERSION.RELEASE}")
-                    } else {
-                        TvStatusTag(label = "Android ${Build.VERSION.RELEASE}", danger = !offline.active)
-                    }
                 }
             }
         }
@@ -529,19 +470,12 @@ private fun TvRootCard(
     onStartRoot: () -> Unit,
     primaryButtonModifier: Modifier = Modifier
 ) {
-    val buttonLabel = if (restart) R.string.home_root_button_restart else R.string.home_root_button_start
-    TvStaticInfoCard(
+    TvSettingsClickRow(
+        title = stringResource(if (restart) R.string.device_restart_root else R.string.device_start_root),
         icon = R.drawable.ic_root_24dp,
-        title = htmlToPlainText(stringResource(R.string.home_root_title)),
-        body = htmlToPlainText(stringResource(R.string.home_root_description, "Don't kill my app"))
-    ) {
-        TvActionButton(
-            onClick = onStartRoot,
-            modifier = primaryButtonModifier
-        ) {
-            TvText(stringResource(buttonLabel))
-        }
-    }
+        modifier = primaryButtonModifier,
+        onClick = onStartRoot
+    )
 }
 
 @Composable
@@ -552,7 +486,7 @@ private fun TvWirelessAdbCard(
     primaryButtonModifier: Modifier = Modifier
 ) {
     val body = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        htmlToPlainText(stringResource(R.string.home_wireless_adb_description))
+        ""
     } else {
         htmlToPlainText(stringResource(R.string.home_wireless_adb_description_pre_11))
     }
@@ -593,7 +527,7 @@ private fun TvAdbCommandCard(
     TvStaticInfoCard(
         icon = R.drawable.ic_adb_24dp,
         title = htmlToPlainText(stringResource(R.string.home_adb_title)),
-        body = htmlToPlainText(stringResource(R.string.home_adb_description, Helps.ADB.get()))
+        body = ""
     ) {
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -609,22 +543,6 @@ private fun TvAdbCommandCard(
             TvSecondaryButton(onClick = onOpenAdbHelp) {
                 TvText(stringResource(R.string.home_adb_button_view_help))
             }
-        }
-    }
-}
-
-@Composable
-private fun TvDiagnosticsCard(
-    diagnostics: String,
-    onCopyDiagnostics: () -> Unit
-) {
-    TvStaticInfoCard(
-        icon = R.drawable.ic_outline_info_24,
-        title = stringResource(R.string.home_diagnostics_title),
-        body = diagnostics
-    ) {
-        TvSecondaryButton(onClick = onCopyDiagnostics) {
-            TvText(stringResource(R.string.home_diagnostics_copy))
         }
     }
 }
@@ -682,7 +600,7 @@ private fun TvHomeCardBody(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 18.dp),
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.Top
     ) {

@@ -36,7 +36,6 @@ import moe.shizuku.manager.ui.compose.ShizukuIcon
 import moe.shizuku.manager.ui.compose.TvActionButton
 import moe.shizuku.manager.ui.compose.TvActionCard
 import moe.shizuku.manager.ui.compose.TvBackButton
-import moe.shizuku.manager.ui.compose.TvSectionHeader
 import moe.shizuku.manager.ui.compose.TvShapes
 import moe.shizuku.manager.ui.compose.TvStaticCard
 import moe.shizuku.manager.ui.compose.TvTwoPaneLayout
@@ -79,9 +78,6 @@ fun TvAdbPairingTutorialScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (notificationEnabled) {
-                item {
-                    TvSectionHeader(text = stringResource(R.string.notification_channel_adb_pairing))
-                }
                 item {
                     TvTutorialStepCard(
                         icon = R.drawable.ic_outline_notifications_active_24,
@@ -131,9 +127,6 @@ fun TvAdbPairingTutorialScreen(
             }
 
             if (notificationEnabled) {
-                item {
-                    TvSectionHeader(text = stringResource(R.string.adb_pairing_tutorial_content_steps))
-                }
                 item {
                     TvTutorialStepCard(
                         number = 1,

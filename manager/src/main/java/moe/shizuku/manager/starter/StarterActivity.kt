@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -167,6 +166,7 @@ class StarterActivity : AppActivity() {
                         WearStarterScreen(
                             output = output,
                             failed = failed,
+                            onCopyLog = { copyLogToClipboard(output) },
                             startedWithRoot = startedWithRoot
                         )
 
@@ -185,6 +185,7 @@ class StarterActivity : AppActivity() {
                             onNavigateUp = { finish() },
                             output = output,
                             failed = failed,
+                            onCopyLog = { copyLogToClipboard(output) },
                             startedWithRoot = startedWithRoot
                         )
 

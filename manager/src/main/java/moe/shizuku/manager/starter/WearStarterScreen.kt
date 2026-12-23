@@ -13,8 +13,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
-import androidx.wear.compose.material3.Card as WearCard
-import androidx.wear.compose.material3.CardDefaults as WearCardDefaults
+import androidx.wear.compose.material3.FilledTonalButton
+import androidx.compose.runtime.remember
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text as WearText
@@ -27,16 +27,17 @@ import moe.shizuku.manager.ui.compose.WearScreenTitle
 @Composable
 fun WearStarterScreen(
     output: String,
+    onCopyLog: () -> Unit,
     failed: Boolean,
     startedWithRoot: Boolean
 ) {
-    val title = stringResource(R.string.starter)
+    val title = stringResource(if (startedWithRoot) R.string.starter_mode_root_badge else R.string.starter_mode_adb_badge)
     val bodyText = if (failed) {
         stringResource(R.string.notification_service_start_failed)
     } else {
         stringResource(R.string.notification_service_starting)
     }
-    val fallbackText = stringResource(R.string.starting_root_shell)
+    val lines = remember(output) { output.lineSequence().filter { it.isNotBlank() }.toList() }
     val icon = if (startedWithRoot) Icons.Rounded.PlayArrow else Icons.Rounded.Usb
     val transformationSpec = rememberTransformationSpec()
 
@@ -65,24 +66,22 @@ fun WearStarterScreen(
                     else WearMaterialTheme.colorScheme.onSurface
                 )
             }
-            item {
-                WearCard(
-                    onClick = {},
-                    enabled = false,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .transformedHeight(this, transformationSpec),
-                    transformation = SurfaceTransformation(transformationSpec),
-                    colors = WearCardDefaults.cardColors(
-                        containerColor = WearMaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = WearMaterialTheme.colorScheme.onSurface
+            if (lines.isNotEmpty()) {
+                item(key = "copy") {
+                    FilledTonalButton(
+                        onClick = onCopyLog,
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec),
+                        label = { WearText(stringResource(R.string.starter_copy_log)) }
                     )
-                ) {
+                }
+                items(lines.size) { index ->
                     WearText(
-                        text = output.ifBlank { fallbackText },
+                        text = lines[index],
+                        modifier = Modifier.fillMaxWidth(),
                         style = WearMaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
-                        color = WearMaterialTheme.colorScheme.onSurface
+                        color = WearMaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

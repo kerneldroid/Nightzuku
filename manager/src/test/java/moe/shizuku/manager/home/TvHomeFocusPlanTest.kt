@@ -7,9 +7,9 @@ import org.junit.Test
 class TvHomeFocusPlanTest {
     @Test
     fun stoppedTvFocusesTheFirstAvailableStartupAction() {
-        assertEquals(TvHomeFocusPlan(ROOT_START, 2), plan(rooted = true, wireless = true))
-        assertEquals(TvHomeFocusPlan(WIRELESS_START, 3), plan(permission = true, wireless = true))
-        assertEquals(TvHomeFocusPlan(ADB_COMMAND, 2), plan())
+        assertEquals(TvHomeFocusPlan(ROOT_START, 1), plan(rooted = true, wireless = true))
+        assertEquals(TvHomeFocusPlan(WIRELESS_START, 1), plan(permission = true, wireless = true))
+        assertEquals(TvHomeFocusPlan(ADB_COMMAND, 1), plan())
     }
 
     @Test

@@ -1108,3 +1108,11 @@ private fun formatDurationShort(durationMs: Long): String {
     val seconds = totalSeconds % 60L
     return String.format(Locale.US, "%02d:%02d", minutes, seconds)
 }
+
+@Composable
+internal fun deviceAppSummary(app: AppRow): String {
+    val session = if (app.granted && app.isOneTime) stringResource(R.string.app_control_session_only) else null
+    val timer = if (app.granted && app.timerRemainingMs > 0L) formatDurationShort(app.timerRemainingMs) else null
+    val root = if (app.requiresRoot) stringResource(R.string.app_management_item_summary_requires_root) else null
+    return listOfNotNull(session, timer, root, app.packageName).joinToString(" · ")
+}

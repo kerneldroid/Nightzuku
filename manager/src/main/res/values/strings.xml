@@ -408,7 +408,6 @@ With %1$s, in any terminal app, you can connect to and interact with the shell r
     <string name="tv_state_on">ON</string>
     <string name="tv_state_off">OFF</string>
     <string name="tv_app_authorized">Authorized</string>
-    <string name="tv_app_denied">Denied</string>
     <!-- Automation & Intents -->
     <string name="settings_automation">Automation &amp; Intents</string>
     <string name="settings_category_automation_summary">Provider, HMAC intents, and scoped keys</string>
@@ -472,6 +471,15 @@ With %1$s, in any terminal app, you can connect to and interact with the shell r
     <string name="offline_until">Available until %1$s</string>
 
     <!-- TV and Wear OS -->
+    <string name="device_start_root">Start with root</string>
+    <string name="device_restart_root">Restart with root</string>
+    <string name="device_apps">Apps</string>
+    <string name="device_terminal">Terminal</string>
+    <string name="device_running">Running</string>
+    <string name="device_stopped">Stopped</string>
+    <string name="device_start_wireless">Start via Wi-Fi</string>
     <string name="device_automation_enabled">Enable automation</string>
     <string name="device_display_language">Appearance and language</string>
+    <string name="device_system_settings">System app settings</string>
+    <string name="device_about">About Nightzuku</string>
 </resources>
